@@ -244,17 +244,6 @@ const COURSES = [
     badge: "Pre-A1–B2",
     type: "lab"
   },
-  
-  {
-    code: "PRONUNCIATION",
-    title: "American Pronunciation Lab",
-    shortTitle: "Pronunciation Lab",
-    description:
-      "15 módulos para practicar los sonidos y la pronunciación del inglés americano.",
-    file: "American_Pronunciation_Lab_Module_01.html",
-    badge: "American English",
-    type: "lab"
-  },
 
   {
     code: "IRREGULARS",
