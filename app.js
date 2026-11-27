@@ -210,6 +210,17 @@ const COURSES = [
     badge: "A1–C2",
     type: "extra"
   },
+
+  {
+  code: "NATIVEPRON",
+  title: "Native Pronunciations — American English",
+  shortTitle: "Native Pronunciations",
+  description:
+    "8 capítulos de pronunciación americana · sonidos · ritmo · connected speech · entonación · práctica y audio.",
+  file: "Native_Pronunciations_Enhanced.html",
+  badge: "American Pronunciation",
+  type: "lab"
+},
   
   {
     code: "LISTENING",
