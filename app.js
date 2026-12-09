@@ -6130,6 +6130,7 @@ nuanceButton.addEventListener("click", () => {
   nuancePanel.hidden = !nuancePanel.hidden;
 });
 
+
 document.getElementById("nuanceCloseButton")
   .addEventListener("click", () => {
     nuancePanel.hidden = true;
@@ -6159,8 +6160,9 @@ document.getElementById("nuanceStartButton")
       }
 
       if (!nuanceConversation) {
+
         nuanceConversation =
-          nuanceConversation = nuanceSdk.createNuanceConversation({
+          nuanceSdk.createNuanceConversation({
 
             token: async () => {
               const {
@@ -6192,64 +6194,55 @@ document.getElementById("nuanceStartButton")
           });
 
 
-        
-nuanceConversation.onChange(event => {
+        nuanceConversation.onChange(event => {
 
-  if (
-    event.type === "tracks-changed"
-  ) {
-    if (nuanceConversation.avatar.videoTrack) {
-      nuanceConversation.avatar.videoTrack.attach(
-        document.getElementById("nuanceAvatarVideo")
-      );
-    }
+          if (event.type === "tracks-changed") {
 
-    if (nuanceConversation.avatar.audioTrack) {
-      nuanceConversation.avatar.audioTrack.attach(
-        document.getElementById("nuanceAvatarAudio")
-      );
-    }
-  }
+            if (nuanceConversation.avatar.videoTrack) {
+              nuanceConversation.avatar.videoTrack.attach(
+                document.getElementById("nuanceAvatarVideo")
+              );
+            }
 
-  if (
-    event.type === "avatar-presented"
-  ) {
-    void nuanceConversation
-      .sendInterfaceEvent({
-        type: "response.create",
-        response: {
-          instructions: "Greet the student in simple American English and ask how you can help them practice."
-        }
-      });
-  }
+            if (nuanceConversation.avatar.audioTrack) {
+              nuanceConversation.avatar.audioTrack.attach(
+                document.getElementById("nuanceAvatarAudio")
+              );
+            }
+          }
 
-  if (
-    event.type === "state-changed"
-  ) {
-    nuanceStatus.textContent =
-      "Estado: " + event.state;
-  }
 
-  if (
-    event.type === "session-ended"
-  ) {
-    nuanceStatus.textContent =
-      "La conversación terminó.";
-  }
+          if (event.type === "avatar-presented") {
+            nuanceStatus.textContent =
+              "El asistente está listo.";
+          }
 
-});
 
-nuanceConversation.onInterfaceEvent(
-  event => {
-    if (
-      event.type ===
-      "session.output_transcript.delta"
-    ) {
-      nuanceTranscript.textContent +=
-        String(event.delta);
-    }
-  }
-);
+          if (event.type === "state-changed") {
+            nuanceStatus.textContent =
+              "Estado: " + event.state;
+          }
+
+
+          if (event.type === "session-ended") {
+            nuanceStatus.textContent =
+              "La conversación terminó.";
+          }
+
+        });
+
+
+        nuanceConversation.onInterfaceEvent(event => {
+
+          if (
+            event.type ===
+            "session.output_transcript.delta"
+          ) {
+            nuanceTranscript.textContent +=
+              String(event.delta);
+          }
+
+        });
 
       }
 
@@ -6258,6 +6251,7 @@ nuanceConversation.onInterfaceEvent(
       await nuanceConversation.connect();
 
     } catch (error) {
+
       console.error(
         "Nuance assistant error:",
         error
@@ -6266,6 +6260,7 @@ nuanceConversation.onInterfaceEvent(
       nuanceStatus.textContent =
         "No se pudo iniciar. Revisa la conexión y los permisos del navegador.";
     }
+
   });
 
 
@@ -6278,6 +6273,7 @@ document.getElementById("nuanceEndButton")
       nuanceStatus.textContent =
         "Conversación terminada.";
     }
+
   });
 
 
@@ -6286,7 +6282,6 @@ function updateNuanceWidgetVisibility() {
     !currentProfile ||
     !currentProfile.is_active;
 }
-
 
 /* ============================================================
    INICIAR
