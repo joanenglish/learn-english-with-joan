@@ -5961,6 +5961,337 @@ window.addEventListener(
 
 
 /* ============================================================
+   NUANCE — ASISTENTE DE CONVERSACIÓN
+   ============================================================ */
+
+const nuanceStyle = document.createElement("style");
+
+nuanceStyle.textContent = `
+  #nuanceAssistantButton {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 99999;
+    width: 62px;
+    height: 62px;
+    border: 1px solid rgba(147,197,253,.5);
+    border-radius: 50%;
+    background: linear-gradient(135deg, #2563eb, #0f3b82);
+    color: white;
+    font-size: 28px;
+    cursor: pointer;
+    box-shadow: 0 8px 28px rgba(0,0,0,.35);
+  }
+
+  #nuanceAssistantPanel {
+    position: fixed;
+    right: 22px;
+    bottom: 96px;
+    z-index: 99999;
+    width: min(360px, calc(100vw - 28px));
+    background: #071b33;
+    color: white;
+    border: 1px solid rgba(96,165,250,.35);
+    border-radius: 20px;
+    padding: 16px;
+    box-shadow: 0 15px 45px rgba(0,0,0,.45);
+    font-family: Arial, sans-serif;
+  }
+
+  #nuanceAssistantPanel[hidden],
+  #nuanceAssistantButton[hidden] {
+    display: none !important;
+  }
+
+  #nuanceAssistantPanel video {
+    width: 100%;
+    max-height: 230px;
+    background: #020b16;
+    border-radius: 14px;
+    object-fit: cover;
+  }
+
+  #nuanceAssistantStatus {
+    font-size: 13px;
+    color: #bfdbfe;
+    margin: 12px 0;
+  }
+
+  #nuanceAssistantPanel button {
+    border: 0;
+    border-radius: 10px;
+    padding: 11px 14px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  #nuanceStartButton {
+    background: #2563eb;
+    color: white;
+  }
+
+  #nuanceEndButton {
+    background: #334155;
+    color: white;
+    margin-left: 6px;
+  }
+
+  #nuanceAssistantTranscript {
+    max-height: 100px;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    color: #dbeafe;
+  }
+
+  @media (max-width: 500px) {
+    #nuanceAssistantButton {
+      right: 15px;
+      bottom: 15px;
+    }
+
+    #nuanceAssistantPanel {
+      right: 14px;
+      bottom: 88px;
+    }
+  }
+`;
+
+document.head.appendChild(nuanceStyle);
+
+
+const nuanceButton = document.createElement("button");
+
+nuanceButton.id = "nuanceAssistantButton";
+nuanceButton.type = "button";
+nuanceButton.title = "Hablar con el asistente";
+nuanceButton.setAttribute("aria-label", "Abrir asistente");
+nuanceButton.textContent = "👤";
+
+
+const nuancePanel = document.createElement("section");
+
+nuancePanel.id = "nuanceAssistantPanel";
+nuancePanel.hidden = true;
+
+nuancePanel.innerHTML = `
+  <div style="
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    margin-bottom:12px;
+  ">
+    <strong>English Assistant</strong>
+
+    <button
+      id="nuanceCloseButton"
+      type="button"
+      style="background:transparent;color:white;font-size:20px;"
+      aria-label="Cerrar"
+    >×</button>
+  </div>
+
+  <video id="nuanceAvatarVideo" autoplay playsinline></video>
+  <audio id="nuanceAvatarAudio" autoplay></audio>
+
+  <div id="nuanceAssistantStatus">
+    Pulsa comenzar para iniciar la conversación.
+  </div>
+
+  <div style="margin-bottom:12px;">
+    <button id="nuanceStartButton" type="button">
+      Comenzar conversación
+    </button>
+
+    <button id="nuanceEndButton" type="button">
+      Terminar
+    </button>
+  </div>
+
+  <div id="nuanceAssistantTranscript"></div>
+`;
+
+document.body.appendChild(nuanceButton);
+document.body.appendChild(nuancePanel);
+
+
+const nuanceStatus =
+  document.getElementById("nuanceAssistantStatus");
+
+const nuanceTranscript =
+  document.getElementById("nuanceAssistantTranscript");
+
+let nuanceConversation = null;
+let nuanceSdk = null;
+
+
+nuanceButton.addEventListener("click", () => {
+  nuancePanel.hidden = !nuancePanel.hidden;
+});
+
+document.getElementById("nuanceCloseButton")
+  .addEventListener("click", () => {
+    nuancePanel.hidden = true;
+  });
+
+
+document.getElementById("nuanceStartButton")
+  .addEventListener("click", async () => {
+
+    if (
+      !currentProfile ||
+      !currentProfile.is_active
+    ) {
+      nuanceStatus.textContent =
+        "Inicia sesión con una cuenta activa para usar el asistente.";
+      return;
+    }
+
+    try {
+      nuanceStatus.textContent =
+        "Preparando el asistente...";
+
+      if (!nuanceSdk) {
+        nuanceSdk = await import(
+          "https://esm.sh/@nuancelabs/js-sdk@0.40.0"
+        );
+      }
+
+      if (!nuanceConversation) {
+        nuanceConversation =
+          nuanceSdk.createNuanceConversation({
+
+            token: async () => {
+              const {
+                data,
+                error
+              } = await supabase.functions.invoke(
+                "nuance-session",
+                {
+                  body: {}
+                }
+              );
+
+              if (error) {
+                throw error;
+              }
+
+              if (!data?.token) {
+                throw new Error(
+                  "Nuance no devolvió un token."
+                );
+              }
+
+              return data.token;
+            },
+
+            mediaDevices: {
+              cameraEnabled: false
+            }
+          });
+
+
+        nuanceConversation.onChange(
+          event => {
+
+            if (
+              event.type === "tracks-changed"
+            ) {
+              nuanceConversation.avatar.videoTrack
+                ?.attach(
+                  document.getElementById(
+                    "nuanceAvatarVideo"
+                  )
+                );
+
+              nuanceConversation.avatar.audioTrack
+                ?.attach(
+                  document.getElementById(
+                    "nuanceAvatarAudio"
+                  )
+                );
+            }
+
+            if (
+              event.type === "avatar-presented"
+            ) {
+              void nuanceConversation
+                .sendInterfaceEvent({
+                  type: "response.create",
+                  response: {
+                    instructions:
+                      "Greet the student in simple American English and ask how you can help them practice."
+                  }
+                });
+            }
+
+            if (
+              event.type === "state-changed"
+            ) {
+              nuanceStatus.textContent =
+                "Estado: " + event.state;
+            }
+
+            if (
+              event.type === "session-ended"
+            ) {
+              nuanceStatus.textContent =
+                "La conversación terminó.";
+            }
+          }
+        );
+
+
+        nuanceConversation.onInterfaceEvent(
+          event => {
+            if (
+              event.type ===
+              "session.output_transcript.delta"
+            ) {
+              nuanceTranscript.textContent +=
+                String(event.delta);
+            }
+          }
+        );
+      }
+
+      nuanceTranscript.textContent = "";
+
+      await nuanceConversation.connect();
+
+    } catch (error) {
+      console.error(
+        "Nuance assistant error:",
+        error
+      );
+
+      nuanceStatus.textContent =
+        "No se pudo iniciar. Revisa la conexión y los permisos del navegador.";
+    }
+  });
+
+
+document.getElementById("nuanceEndButton")
+  .addEventListener("click", async () => {
+
+    if (nuanceConversation) {
+      await nuanceConversation.disconnect();
+
+      nuanceStatus.textContent =
+        "Conversación terminada.";
+    }
+  });
+
+
+function updateNuanceWidgetVisibility() {
+  nuanceButton.hidden =
+    !currentProfile ||
+    !currentProfile.is_active;
+}
+
+
+/* ============================================================
    INICIAR
    ============================================================ */
 
