@@ -5963,7 +5963,6 @@ window.addEventListener(
 /* ============================================================
    NUANCE — ASISTENTE DE CONVERSACIÓN
    ============================================================ */
-
 const nuanceStyle = document.createElement("style");
 
 nuanceStyle.textContent = `
