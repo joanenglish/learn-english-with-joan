@@ -6160,7 +6160,7 @@ document.getElementById("nuanceStartButton")
 
       if (!nuanceConversation) {
         nuanceConversation =
-          nuanceSdk.createNuanceConversation({
+          nuanceConversation = nuanceSdk.createNuanceConversation({
 
             token: async () => {
               const {
