@@ -6192,69 +6192,65 @@ document.getElementById("nuanceStartButton")
           });
 
 
-        nuanceConversation.onChange(
-          event => {
+        
+nuanceConversation.onChange(event => {
 
-            if (
-              event.type === "tracks-changed"
-            ) {
-              nuanceConversation.avatar.videoTrack
-                ?.attach(
-                  document.getElementById(
-                    "nuanceAvatarVideo"
-                  )
-                );
+  if (
+    event.type === "tracks-changed"
+  ) {
+    if (nuanceConversation.avatar.videoTrack) {
+      nuanceConversation.avatar.videoTrack.attach(
+        document.getElementById("nuanceAvatarVideo")
+      );
+    }
 
-              nuanceConversation.avatar.audioTrack
-                ?.attach(
-                  document.getElementById(
-                    "nuanceAvatarAudio"
-                  )
-                );
-            }
+    if (nuanceConversation.avatar.audioTrack) {
+      nuanceConversation.avatar.audioTrack.attach(
+        document.getElementById("nuanceAvatarAudio")
+      );
+    }
+  }
 
-           
-            if (
-              event.type === "avatar-presented"
-            ) {
-              "Greet the student in simple American English and ask how you can help them practice."
-                  }
-                });
-            }
+  if (
+    event.type === "avatar-presented"
+  ) {
+    void nuanceConversation
+      .sendInterfaceEvent({
+        type: "response.create",
+        response: {
+          instructions: "Greet the student in simple American English and ask how you can help them practice."
+        }
+      });
+  }
 
-            if (
-              event.type === "state-changed"
-            ) {
+  if (
+    event.type === "state-changed"
+  ) {
+    nuanceStatus.textContent =
+      "Estado: " + event.state;
+  }
 
+  if (
+    event.type === "session-ended"
+  ) {
+    nuanceStatus.textContent =
+      "La conversación terminó.";
+  }
 
-            if (
-              event.type === "state-changed"
-            ) {
-              nuanceStatus.textContent =
-                "Estado: " + event.state;
-            }
+});
 
-            if (
-              event.type === "session-ended"
-            ) {
-              nuanceStatus.textContent =
-                "La conversación terminó.";
-            }
-          }
-        );
+nuanceConversation.onInterfaceEvent(
+  event => {
+    if (
+      event.type ===
+      "session.output_transcript.delta"
+    ) {
+      nuanceTranscript.textContent +=
+        String(event.delta);
+    }
+  }
+);
 
-
-        nuanceConversation.onInterfaceEvent(
-          event => {
-            if (
-              event.type ===
-              "session.output_transcript.delta"
-            ) {
-              nuanceTranscript.textContent +=
-                String(event.delta);
-            }
-          }
-        );
       }
 
       nuanceTranscript.textContent = "";
