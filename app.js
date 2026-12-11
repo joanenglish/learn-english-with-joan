@@ -178,16 +178,18 @@ const COURSES = [
     type: "extra"
   },
 
+
 {
   code: "MULTI_WORD_VERBS",
-  title: "American Multi-Word Verbs — 1,200 Expressions",
-  shortTitle: "Multi-Word Verbs",
+  title: "1,200 Phrasal Verbs",
+  shortTitle: "Phrasal Verbs",
   description:
-    "1,200 expresiones · niveles A1–C2 · significados · ejemplos · traducción y audio.",
+    "1,200 phrasal verbs · niveles A1–C2 · significados · ejemplos · traducción y audio.",
   file: "American_Multi_Word_Verbs_1200_SIMPLE_FINAL (1).html",
   badge: "A1–C2",
   type: "extra"
 },
+
 
   {
     code: "CONNECTORS",
