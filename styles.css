@@ -793,3 +793,16 @@ select:focus{
   font-size:23px;
   filter:drop-shadow(0 2px 4px rgba(0,0,0,.2));
 }
+/* FONDOS DE LOS TRES PANELES PRINCIPALES */
+
+.panel:has(#grammarGrid) {
+  background-color: #102B50;
+}
+
+.panel:has(#courseGrid) {
+  background-color: #123A32;
+}
+
+.panel:has(#labGrid) {
+  background-color: #30205C;
+}
