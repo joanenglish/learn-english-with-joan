@@ -793,16 +793,31 @@ select:focus{
   font-size:23px;
   filter:drop-shadow(0 2px 4px rgba(0,0,0,.2));
 }
-/* FONDOS DE LOS TRES PANELES PRINCIPALES */
+/* PANELES PRINCIPALES - EFECTO 3D ILUMINADO */
 
 .panel:has(#grammarGrid) {
-  background-color: #102B50;
+  background: linear-gradient(145deg, #174D83 0%, #12345D 48%, #081D38 100%);
+  border: 1px solid rgba(100, 180, 255, .42);
+  box-shadow:
+    inset 0 1px 2px rgba(255,255,255,.18),
+    0 8px 25px rgba(0,0,0,.28),
+    0 0 18px rgba(36,125,206,.12);
 }
 
 .panel:has(#courseGrid) {
-  background-color: #123A32;
+  background: linear-gradient(145deg, #176B50 0%, #104638 48%, #082B27 100%);
+  border: 1px solid rgba(100, 220, 170, .38);
+  box-shadow:
+    inset 0 1px 2px rgba(255,255,255,.18),
+    0 8px 25px rgba(0,0,0,.28),
+    0 0 18px rgba(39,150,108,.12);
 }
 
 .panel:has(#labGrid) {
-  background-color: #30205C;
+  background: linear-gradient(145deg, #573A91 0%, #38245F 48%, #1D1239 100%);
+  border: 1px solid rgba(180, 145, 255, .42);
+  box-shadow:
+    inset 0 1px 2px rgba(255,255,255,.18),
+    0 8px 25px rgba(0,0,0,.28),
+    0 0 18px rgba(128,85,212,.15);
 }
