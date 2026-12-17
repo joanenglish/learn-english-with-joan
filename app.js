@@ -4447,7 +4447,61 @@ window.addEventListener(
 
       return;
     }
+    // Foxy's Chunk Quest: cargar progreso del estudiante.
+    if (
+      message.type === "FOXY_QUEST_READY" &&
+      currentCourseCode === "FOXYQUEST" &&
+      currentProfile
+    ) {
+      const { data, error } = await supabase
+        .from("foxy_chunk_quest_progress")
+        .select("progress")
+        .eq("user_id", currentProfile.id)
+        .maybeSingle();
 
+      if (error) {
+        console.error("Error cargando Foxy's Chunk Quest:", error);
+      }
+
+      if (event.source === $("courseFrame")?.contentWindow) {
+        event.source.postMessage(
+          {
+            type: "FOXY_QUEST_RESTORE",
+            progress: data?.progress || null
+          },
+          "*"
+        );
+      }
+
+      return;
+    }
+
+    // Foxy's Chunk Quest: guardar progreso del estudiante.
+    if (
+      message.type === "FOXY_QUEST_SAVE" &&
+      currentCourseCode === "FOXYQUEST" &&
+      currentProfile &&
+      message.progress &&
+      typeof message.progress === "object" &&
+      !Array.isArray(message.progress)
+    ) {
+      const { error } = await supabase
+        .from("foxy_chunk_quest_progress")
+        .upsert(
+          {
+            user_id: currentProfile.id,
+            progress: message.progress,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "user_id" }
+        );
+
+      if (error) {
+        console.error("Error guardando Foxy's Chunk Quest:", error);
+      }
+
+      return;
+    }
     if (
       message.type ===
       "COURSE_PROGRESS_UPDATE"
