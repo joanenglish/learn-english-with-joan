@@ -3297,7 +3297,13 @@ async function openCourse(
     .remove(
       "hidden"
     );
+// Ocultar a Foxy al entrar al curso.
+const foxyMascot =
+  document.getElementById("foxyFloatingMascot");
 
+if (foxyMascot) {
+  foxyMascot.style.display = "none";
+}
   await startStudySession(
     courseCode,
     resume &&
