@@ -5239,7 +5239,29 @@ async function loadUsers() {
     if (activityPage.length < activityPageSize) break;
     activityFrom += activityPageSize;
   }
+  // Foxy's Chunk Quest: cargar progreso de todos los estudiantes.
+  const {
+    data: foxyProgressRows,
+    error: foxyProgressError
+  } = await supabase
+    .from("foxy_chunk_quest_progress")
+    .select("user_id, progress, updated_at");
 
+  if (foxyProgressError) {
+    console.error(
+      "Error cargando progreso de Foxy's Chunk Quest:",
+      foxyProgressError
+    );
+  }
+
+  const foxyProgressMap = new Map();
+
+  for (const row of foxyProgressRows || []) {
+    foxyProgressMap.set(
+      row.user_id,
+      row.progress
+    );
+  }
 
   const accessMap =
     new Map();
@@ -5440,7 +5462,9 @@ async function loadUsers() {
               )
               .join("");
 
-
+          const foxyProgress =
+            foxyProgressMap.get(profile.id) || null;
+          
           const stats =
             buildStudySummary(
               activityMap.get(
@@ -5456,6 +5480,71 @@ async function loadUsers() {
               : profile.auto_blocked
                 ? "Bloqueado por inactividad"
                 : "Bloqueado";
+
+          const foxyHtml = foxyProgress
+            ? `
+              <div style="
+                margin-top:15px;
+                padding:14px;
+                border-radius:12px;
+                background:rgba(37,99,235,.10);
+                border:1px solid rgba(59,130,246,.25);
+              ">
+                <strong>🦊 Foxy's Chunk Quest</strong>
+
+                <div style="
+                  display:grid;
+                  grid-template-columns:repeat(auto-fit,minmax(110px,1fr));
+                  gap:10px;
+                  margin-top:12px;
+                ">
+                  <div class="stat">
+                    <strong>${escapeHtml(String(foxyProgress.currentLevel || "A1"))}</strong>
+                    <span>Nivel actual</span>
+                  </div>
+
+                  <div class="stat">
+                    <strong>${Number(foxyProgress.xp) || 0}</strong>
+                    <span>XP</span>
+                  </div>
+
+                  <div class="stat">
+                    <strong>${Number(foxyProgress.completedChunks) || 0} / ${Number(foxyProgress.totalChunks) || 0}</strong>
+                    <span>Chunks completados</span>
+                  </div>
+
+                  <div class="stat">
+                    <strong>${Number(foxyProgress.completedStages) || 0} / ${Number(foxyProgress.totalStages) || 0}</strong>
+                    <span>Etapas completadas</span>
+                  </div>
+                </div>
+
+                <div style="
+                  margin-top:12px;
+                  height:9px;
+                  background:rgba(128,128,128,.2);
+                  border-radius:20px;
+                  overflow:hidden;
+                ">
+                  <div style="
+                    width:${Math.max(0,Math.min(100,Number(foxyProgress.progressPercent)||0))}%;
+                    height:100%;
+                    background:#2563eb;
+                    border-radius:20px;
+                  "></div>
+                </div>
+
+                <small>
+                  Progreso global: ${Math.max(0,Math.min(100,Number(foxyProgress.progressPercent)||0))}%
+                </small>
+              </div>
+            `
+            : `
+              <div style="margin-top:15px;padding:12px;border-radius:12px;background:rgba(128,128,128,.08);">
+                <strong>🦊 Foxy's Chunk Quest</strong>
+                <p style="margin:6px 0 0;">El estudiante todavía no tiene progreso guardado.</p>
+              </div>
+            `;
 
 
           return `
@@ -5557,7 +5646,8 @@ async function loadUsers() {
                   ${switches}
                 </div>
 
-
+               ${foxyHtml}
+               
                 ${renderStudyStats(
                   stats
                 )}
