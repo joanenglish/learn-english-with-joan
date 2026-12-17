@@ -178,6 +178,17 @@ const COURSES = [
     type: "extra"
   },
 
+  {
+    code: "FOXYQUEST",
+    title: "Foxy's Chunk Quest — 11,600 Chunks",
+    shortTitle: "Foxy's Chunk Quest",
+    description:
+      "11,600 chunks · A1–C2 · 238 etapas · progreso sincronizado.",
+    file: "Foxys_Chunk_Quest_A1_C2_MASTER_CON_CANDADOS.html",
+    badge: "A1–C2",
+    type: "extra"
+  },
+
 
 {
   code: "MULTI_WORD_VERBS",
