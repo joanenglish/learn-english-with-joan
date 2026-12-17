@@ -2564,6 +2564,7 @@ $("signupTab").onclick =
     );
 
 
+
 function showOnly(
   view
 ) {
@@ -2587,7 +2588,139 @@ function showOnly(
     .remove(
       "hidden"
     );
+
+  createFoxyMascot(
+    view === "portalView"
+  );
 }
+
+
+/* ============================================================
+   FOXY — MASCOTA FLOTANTE
+   ============================================================ */
+
+function createFoxyMascot(
+  visible = true
+) {
+
+  let mascot =
+    document.getElementById(
+      "foxyFloatingMascot"
+    );
+
+  if (!mascot) {
+
+    const style =
+      document.createElement("style");
+
+    style.id =
+      "foxyFloatingMascotStyle";
+
+    style.textContent = `
+
+      #foxyFloatingMascot {
+        position: fixed;
+        right: 14px;
+        bottom: 12px;
+        width: 125px;
+        height: 165px;
+        z-index: 9999;
+        border: 0;
+        padding: 0;
+        background: transparent;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        animation: foxyFloat 3s ease-in-out infinite;
+        transition: transform .2s ease;
+      }
+
+      #foxyFloatingMascot:hover {
+        transform: scale(1.06);
+      }
+
+      #foxyFloatingMascot img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+        pointer-events: none;
+      }
+
+      #foxyFloatingMascot .foxy-message {
+        position: absolute;
+        right: 90px;
+        bottom: 110px;
+        width: max-content;
+        max-width: 170px;
+        padding: 9px 12px;
+        border-radius: 14px;
+        background: #0866d8;
+        color: white;
+        font-size: 12px;
+        font-weight: 700;
+        box-shadow: 0 4px 16px #0004;
+      }
+
+      @keyframes foxyFloat {
+        0%, 100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-7px);
+        }
+      }
+
+      @media(max-width:600px) {
+        #foxyFloatingMascot {
+          width: 95px;
+          height: 130px;
+          right: 5px;
+          bottom: 8px;
+        }
+      }
+
+    `;
+
+    document.head.appendChild(style);
+
+    mascot =
+      document.createElement("button");
+
+    mascot.id =
+      "foxyFloatingMascot";
+
+    mascot.type =
+      "button";
+
+    mascot.setAttribute(
+      "aria-label",
+      "Abrir Foxy's Chunk Quest"
+    );
+
+    mascot.innerHTML = `
+      <img
+        src="./foxy-mascot.gif"
+        alt="Foxy, mascota de Learn English with Joan"
+      >
+      <span class="foxy-message">
+        ¡Vamos a aprender!
+      </span>
+    `;
+
+    mascot.addEventListener(
+      "click",
+      () => openCourse("FOXYQUEST")
+    );
+
+    document.body.appendChild(mascot);
+  }
+
+  mascot.style.display =
+    visible ? "flex" : "none";
+}
+
 
 
 /* ============================================================
