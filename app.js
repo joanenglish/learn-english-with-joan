@@ -56,6 +56,27 @@ responsiveStyle.textContent = `
 
   @media (max-width: 700px) {
 
+    /* El contenedor que agrupa bienvenida, escudo y motivación debe
+       convertirse en una sola columna; no basta con ensanchar las tarjetas. */
+    .foxy-overview-layout {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      grid-auto-flow: row !important;
+      align-items: stretch !important;
+      justify-items: stretch !important;
+      width: 100% !important;
+      min-width: 0 !important;
+      gap: 14px !important;
+    }
+
+    .foxy-overview-layout > * {
+      grid-column: 1 / -1 !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      box-sizing: border-box !important;
+    }
+
     /* En móviles: Foxy's Shield arriba y la racha/ranking debajo,
        cada panel ocupando todo el ancho disponible. */
     #foxyShieldCard,
@@ -1569,6 +1590,7 @@ function ensureShieldCard() {
 
   const welcome = $("welcomeTitle")?.parentElement;
   if (welcome?.parentElement) {
+    welcome.parentElement.classList.add("foxy-overview-layout");
     welcome.parentElement.insertBefore(card, welcome.nextSibling);
   } else {
     $("portalView")?.prepend(card);
