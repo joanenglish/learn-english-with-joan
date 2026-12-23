@@ -56,8 +56,12 @@ responsiveStyle.textContent = `
 
   @media (max-width: 700px) {
 
+    /* En móviles: Foxy's Shield arriba y la racha/ranking debajo,
+       cada panel ocupando todo el ancho disponible. */
+    #foxyShieldCard,
     #motivationCard {
       display: block !important;
+      float: none !important;
       width: 100% !important;
       max-width: 100% !important;
       min-width: 0 !important;
@@ -65,6 +69,23 @@ responsiveStyle.textContent = `
       padding: 18px !important;
       grid-column: 1 / -1 !important;
       box-sizing: border-box !important;
+      order: initial !important;
+      justify-self: stretch !important;
+    }
+
+    #foxyShieldCard {
+      order: 1 !important;
+    }
+
+    #motivationCard {
+      order: 2 !important;
+      overflow: hidden !important;
+    }
+
+    #rankingContent,
+    #streakContent {
+      overflow-wrap: anywhere;
+      word-break: normal;
     }
 
     #streakContent,
