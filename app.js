@@ -2530,26 +2530,43 @@ function showInactiveAccount(
         max-width:720px;
         margin:40px auto;
         text-align:center;
-        padding:32px;
+        padding:28px 22px;
+        overflow:hidden;
       "
     >
 
-      <div style="font-size:52px;">
-        🔴
+      <div
+        style="
+          display:flex;
+          justify-content:center;
+          align-items:center;
+          margin:0 auto 12px;
+        "
+      >
+        <img
+          src="./foxy-shield-sad.gif"
+          alt="Foxy llorando porque el Foxy's Shield se ha agotado"
+          style="
+            display:block;
+            width:min(230px, 70vw);
+            height:auto;
+            object-fit:contain;
+          "
+        >
       </div>
 
       <h2>
-        Acceso bloqueado
+        🛡️ Tu acceso ha sido bloqueado
       </h2>
 
       <p>
-        Tu Foxy's Shield se ha agotado.
-        Comunícate con tu profesor para que revise y reactive tu acceso.
+        Tu Foxy's Shield ha llegado a
+        <strong>0 puntos</strong> debido a la inactividad.
       </p>
 
       <p>
-        Comunícate con tu profesor
-        para recuperar el acceso.
+        Para recuperar el acceso a tus cursos, comunícate con tu profesor.
+        El administrador deberá reactivar tu cuenta.
       </p>
 
     </div>
