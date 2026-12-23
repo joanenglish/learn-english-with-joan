@@ -520,6 +520,54 @@ let currentProfile =
 let studySessionId =
   null;
 
+// Foxy's Shield: sesión independiente del registro histórico study_activity.
+let shieldSessionId = null;
+
+function createShieldSignalId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === "x" ? r : (r & 3 | 8)).toString(16);
+  });
+}
+
+async function openShieldActivitySession(courseCode, sectionName) {
+  if (!currentProfile || currentProfile.is_admin || document.hidden) return null;
+  const code = String(courseCode || "").trim().toUpperCase();
+  if (!code || code === "PORTAL") return null;
+  const { data, error } = await supabase.rpc("shield_open_activity_session", {
+    p_course_code: code,
+    p_section_name: sectionName || null
+  });
+  if (error || !data) {
+    console.error("Foxy's Shield: no se pudo abrir la sesión:", error);
+    shieldSessionId = null;
+    return null;
+  }
+  shieldSessionId = data;
+  return data;
+}
+
+async function sendShieldActivitySignal(signalType) {
+  if (!shieldSessionId || !currentProfile || currentProfile.is_admin || document.hidden) return;
+  if (!["academic", "media_playing", "media_paused", "media_stopped"].includes(signalType)) return;
+  const sessionId = shieldSessionId;
+  const { error } = await supabase.rpc("shield_receive_activity_signal", {
+    p_session_id: sessionId,
+    p_signal_id: createShieldSignalId(),
+    p_signal_type: signalType
+  });
+  if (error) console.error("Foxy's Shield: error enviando actividad:", error);
+}
+
+async function closeShieldActivitySession() {
+  const sessionId = shieldSessionId;
+  shieldSessionId = null;
+  if (!sessionId || !currentProfile || currentProfile.is_admin) return;
+  const { error } = await supabase.rpc("shield_close_activity_session", { p_session_id: sessionId });
+  if (error) console.error("Foxy's Shield: no se pudo cerrar la sesión:", error);
+}
+
 let studyActiveSeconds =
   0;
 
@@ -1024,6 +1072,12 @@ document.addEventListener(
 
 
 window.addEventListener("pagehide", () => {
+  if (shieldSessionId && currentProfile && !currentProfile.is_admin) {
+    const sessionId = shieldSessionId;
+    shieldSessionId = null;
+    // Best effort only; the server-side inactivity timeout remains authoritative.
+    supabase.rpc("shield_close_activity_session", { p_session_id: sessionId });
+  }
   if (!visibilityEventId || !currentProfile || currentProfile.is_admin) return;
   // El navegador puede cancelar esta petición al cerrar la página; el panel lo mostrará como registro sin regreso.
   supabase.from("study_activity").update({ ended_at: new Date().toISOString() })
@@ -3312,6 +3366,11 @@ if (foxyMascot) {
       : course.title
   );
 
+  await openShieldActivitySession(
+    courseCode,
+    resume && progress?.last_section ? progress.last_section : course.title
+  );
+
   await loadPrivateCourseFile(
     fileName,
     course.title,
@@ -3924,15 +3983,33 @@ function preparePrivateCourseHtml(
 
 
       function sendActivity() {
-
-        parent.postMessage(
-          {
-            type:
-              "STUDY_ACTIVITY_PING"
-          },
-          "*"
-        );
+        parent.postMessage({ type: "STUDY_ACTIVITY_PING" }, "*");
+        parent.postMessage({ type: "SHIELD_ACTIVITY", signalType: "academic" }, "*");
       }
+
+      function sendShieldMediaSignal(signalType) {
+        if (document.hidden) return;
+        parent.postMessage({ type: "SHIELD_ACTIVITY", signalType: signalType }, "*");
+      }
+
+      // Eventos reales del reproductor; el progreso automático no genera señales académicas.
+      document.addEventListener("play", function (event) {
+        if (event.target && (event.target.tagName === "AUDIO" || event.target.tagName === "VIDEO")) {
+          sendShieldMediaSignal("media_playing");
+        }
+      }, true);
+      document.addEventListener("pause", function (event) {
+        if (event.target && (event.target.tagName === "AUDIO" || event.target.tagName === "VIDEO")) {
+          const anyPlaying = Array.from(document.querySelectorAll("audio, video")).some(m => !m.paused && !m.ended);
+          sendShieldMediaSignal(anyPlaying ? "media_playing" : "media_paused");
+        }
+      }, true);
+      document.addEventListener("ended", function (event) {
+        if (event.target && (event.target.tagName === "AUDIO" || event.target.tagName === "VIDEO")) {
+          const anyPlaying = Array.from(document.querySelectorAll("audio, video")).some(m => !m.paused && !m.ended);
+          sendShieldMediaSignal(anyPlaying ? "media_playing" : "media_stopped");
+        }
+      }, true);
 
 
       function sendProgress() {
@@ -4088,8 +4165,8 @@ function preparePrivateCourseHtml(
           return !media.paused && !media.ended && media.currentTime > 0;
         });
 
-        if (mediaPlaying) {
-          sendActivity();
+        if (mediaPlaying && !document.hidden) {
+          sendShieldMediaSignal("media_playing");
         }
       }, 15000);
 
@@ -4383,13 +4460,19 @@ window.addEventListener(
     }
 
 
+    if (message.type === "SHIELD_ACTIVITY") {
+      if (currentProfile && !currentProfile.is_admin && !document.hidden) {
+        sendShieldActivitySignal(message.signalType);
+        if (message.signalType === "academic") markStudyActivity();
+      }
+      return;
+    }
+
     if (
       message.type ===
       "STUDY_ACTIVITY_PING"
     ) {
-
       markStudyActivity();
-
       return;
     }
     // American Chunk Builder: cargar progreso del estudiante.
@@ -4507,9 +4590,6 @@ window.addEventListener(
       "COURSE_PROGRESS_UPDATE"
     ) {
 
-      markStudyActivity();
-
-
       if (
         currentCourseCode &&
         message.courseCode ===
@@ -4594,7 +4674,7 @@ window.addEventListener(
         "LISTENING",
         currentCourseTitle
       );
-
+      await openShieldActivitySession("LISTENING", currentCourseTitle);
 
       await loadPrivateCourseFile(
         fileName,
@@ -4650,7 +4730,7 @@ window.addEventListener(
         "SPEAKING",
         currentCourseTitle
       );
-
+      await openShieldActivitySession("SPEAKING", currentCourseTitle);
 
       await loadPrivateCourseFile(
         fileName,
@@ -4715,7 +4795,7 @@ $("backToPortal").onclick =
     await requestCurrentProgressSave();
 
     await finishStudySession();
-
+    await closeShieldActivitySession();
 
     currentCourseCode =
       null;
@@ -6099,7 +6179,7 @@ $("logoutBtn").onclick =
     await requestCurrentProgressSave();
 
     await finishStudySession();
-
+    await closeShieldActivitySession();
 
     await supabase.auth
       .signOut();
