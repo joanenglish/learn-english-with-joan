@@ -1,4 +1,3 @@
-
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 
 const SUPABASE_URL =
@@ -522,6 +521,16 @@ let studySessionId =
 
 // Foxy's Shield: sesión independiente del registro histórico study_activity.
 let shieldSessionId = null;
+// Serializa aperturas/cierres para que una petición antigua no cierre una sesión nueva.
+let shieldTransitionQueue = Promise.resolve();
+
+function queueShieldTransition(task) {
+  const next = shieldTransitionQueue.then(task, task);
+  shieldTransitionQueue = next.catch(error => {
+    console.error("Foxy's Shield: error en transición de sesión:", error);
+  });
+  return next;
+}
 
 function createShieldSignalId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -531,21 +540,30 @@ function createShieldSignalId() {
   });
 }
 
-async function openShieldActivitySession(courseCode, sectionName) {
-  if (!currentProfile || currentProfile.is_admin || document.hidden) return null;
-  const code = String(courseCode || "").trim().toUpperCase();
-  if (!code || code === "PORTAL") return null;
-  const { data, error } = await supabase.rpc("shield_open_activity_session", {
-    p_course_code: code,
-    p_section_name: sectionName || null
+function openShieldActivitySession(courseCode, sectionName) {
+  return queueShieldTransition(async () => {
+    if (!currentProfile || currentProfile.is_admin || document.hidden) return null;
+    const code = String(courseCode || "").trim().toUpperCase();
+    if (!code || code === "PORTAL") return null;
+    // No abrir una segunda sesión si ya existe una para el curso actual.
+    if (shieldSessionId) return shieldSessionId;
+    const { data, error } = await supabase.rpc("shield_open_activity_session", {
+      p_course_code: code,
+      p_section_name: sectionName || null
+    });
+    if (error || !data) {
+      console.error("Foxy's Shield: no se pudo abrir la sesión:", error);
+      return null;
+    }
+    // La pestaña pudo ocultarse mientras esperaba la respuesta. En ese caso se cierra
+    // inmediatamente y nunca queda una sesión contando en segundo plano.
+    if (document.hidden || !currentProfile || currentProfile.is_admin) {
+      await supabase.rpc("shield_close_activity_session", { p_session_id: data });
+      return null;
+    }
+    shieldSessionId = data;
+    return data;
   });
-  if (error || !data) {
-    console.error("Foxy's Shield: no se pudo abrir la sesión:", error);
-    shieldSessionId = null;
-    return null;
-  }
-  shieldSessionId = data;
-  return data;
 }
 
 async function sendShieldActivitySignal(signalType) {
@@ -560,12 +578,15 @@ async function sendShieldActivitySignal(signalType) {
   if (error) console.error("Foxy's Shield: error enviando actividad:", error);
 }
 
-async function closeShieldActivitySession() {
-  const sessionId = shieldSessionId;
-  shieldSessionId = null;
-  if (!sessionId || !currentProfile || currentProfile.is_admin) return;
-  const { error } = await supabase.rpc("shield_close_activity_session", { p_session_id: sessionId });
-  if (error) console.error("Foxy's Shield: no se pudo cerrar la sesión:", error);
+function closeShieldActivitySession() {
+  return queueShieldTransition(async () => {
+    const sessionId = shieldSessionId;
+    if (!sessionId || !currentProfile || currentProfile.is_admin) return;
+    // Desvincular antes de esperar la red: no se enviarán señales a una sesión que cierra.
+    shieldSessionId = null;
+    const { error } = await supabase.rpc("shield_close_activity_session", { p_session_id: sessionId });
+    if (error) console.error("Foxy's Shield: no se pudo cerrar la sesión:", error);
+  });
 }
 
 let studyActiveSeconds =
@@ -1067,6 +1088,16 @@ document.addEventListener(
   () => {
     studyLastTick = Date.now();
     recordPortalVisibilityChange();
+
+    if (document.hidden) {
+      // Al ocultar la pestaña, cerrar la sesión Shield: el audio en segundo plano
+      // no debe generar tiempo válido.
+      closeShieldActivitySession();
+    } else if (currentCourseCode && currentCourseCode !== "PORTAL") {
+      // Al regresar, abrir una sesión nueva. El audio activo volverá a señalizarse
+      // desde el iframe mediante su comprobación periódica.
+      openShieldActivitySession(currentCourseCode, currentCourseTitle || currentCourseCode);
+    }
   }
 );
 
