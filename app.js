@@ -24,11 +24,6 @@ const responsiveStyle =
 
 responsiveStyle.textContent = `
 
-  .student-overview-layout {
-    width: 100%;
-  }
-
-  #dailyGoalCard,
   #motivationCard {
     box-sizing: border-box;
   }
@@ -61,13 +56,6 @@ responsiveStyle.textContent = `
 
   @media (max-width: 700px) {
 
-    .student-overview-layout {
-      display: block !important;
-      grid-template-columns: 1fr !important;
-      width: 100% !important;
-    }
-
-    #dailyGoalCard,
     #motivationCard {
       display: block !important;
       width: 100% !important;
@@ -79,14 +67,12 @@ responsiveStyle.textContent = `
       box-sizing: border-box !important;
     }
 
-    #dailyGoalContent,
     #streakContent,
     #rankingContent {
       width: 100% !important;
       min-width: 0 !important;
     }
 
-    #dailyGoalCard *,
     #motivationCard * {
       max-width: 100%;
       box-sizing: border-box;
@@ -147,11 +133,6 @@ document.head.appendChild(
    CONFIGURACIÓN
    ============================================================ */
 
-const DAILY_GOAL_SECONDS =
-  20 * 60;
-
-const SAFETY_WINDOW_MS =
-  24 * 60 * 60 * 1000;
 
 const STUDY_HEARTBEAT_MS =
   15000;
@@ -685,41 +666,6 @@ function formatStudyTime(
 }
 
 
-function formatGoalMinutes(
-  seconds
-) {
-
-  const value =
-    Math.max(
-      0,
-      Number(seconds) || 0
-    );
-
-  const minutes =
-    Math.floor(
-      value / 60
-    );
-
-  const remainingSeconds =
-    Math.floor(
-      value % 60
-    );
-
-  if (minutes <= 0) {
-
-    return `${remainingSeconds} s`;
-  }
-
-  if (
-    remainingSeconds === 0
-  ) {
-
-    return `${minutes} min`;
-  }
-
-  return `${minutes} min ${remainingSeconds} s`;
-}
-
 
 function formatRankingMinutes(
   seconds
@@ -747,35 +693,6 @@ function formatRankingMinutes(
   return `${minutes} min`;
 }
 
-
-function formatRemainingTime(
-  milliseconds
-) {
-
-  const totalMinutes =
-    Math.max(
-      0,
-      Math.ceil(
-        milliseconds /
-        60000
-      )
-    );
-
-  const hours =
-    Math.floor(
-      totalMinutes / 60
-    );
-
-  const minutes =
-    totalMinutes % 60;
-
-  if (hours > 0) {
-
-    return `${hours} h ${minutes} min`;
-  }
-
-  return `${minutes} min`;
-}
 
 
 function formatDateTime(
@@ -1630,10 +1547,7 @@ function ensureShieldCard() {
   card.innerHTML = `<div id="foxyShieldContent">Cargando Foxy's Shield...</div>`;
 
   const welcome = $("welcomeTitle")?.parentElement;
-  const daily = $("dailyGoalCard");
-  if (daily?.parentElement) {
-    daily.insertAdjacentElement("beforebegin", card);
-  } else if (welcome?.parentElement) {
+  if (welcome?.parentElement) {
     welcome.parentElement.insertBefore(card, welcome.nextSibling);
   } else {
     $("portalView")?.prepend(card);
@@ -1726,412 +1640,6 @@ async function loadFoxyShieldPanel() {
 
 
 /* ============================================================
-   META DIARIA
-   ============================================================ */
-
-function ensureDailyGoalCard() {
-
-  if (
-    $("dailyGoalCard")
-  ) {
-
-    return;
-  }
-
-  const card =
-    document.createElement(
-      "section"
-    );
-
-  card.id =
-    "dailyGoalCard";
-
-  card.style.cssText = `
-    margin:18px 0 22px;
-    padding:20px;
-    border-radius:20px;
-    border:1px solid rgba(96,165,250,.25);
-    background:
-      linear-gradient(
-        135deg,
-        rgba(37,99,235,.13),
-        rgba(16,185,129,.08)
-      );
-  `;
-
-  card.innerHTML = `
-    <div id="dailyGoalContent">
-      Cargando...
-    </div>
-  `;
-
-  const welcome =
-    $("welcomeTitle")
-      ?.parentElement;
-
-  if (
-    welcome &&
-    welcome.parentElement
-  ) {
-
-    welcome.parentElement
-      .classList
-      .add(
-        "student-overview-layout"
-      );
-
-    welcome.parentElement
-      .insertBefore(
-        card,
-        welcome.nextSibling
-      );
-
-  } else {
-
-    $("portalView")
-      ?.prepend(
-        card
-      );
-  }
-}
-
-
-async function loadDailyGoal() {
-
-  if (
-    !currentProfile ||
-    currentProfile.is_admin ||
-    !currentProfile.is_active
-  ) {
-
-    return;
-  }
-
-  ensureDailyGoalCard();
-
-  const todayStart =
-    startOfToday();
-
-  const last24 =
-    new Date(
-      Date.now() -
-      SAFETY_WINDOW_MS
-    );
-
-  const {
-    data
-  } =
-    await supabase
-      .from(
-        "study_activity"
-      )
-      .select(
-        "active_seconds,started_at,course_code"
-      )
-      .eq(
-        "user_id",
-        currentProfile.id
-      )
-      .neq(
-        "course_code",
-        "PORTAL"
-      )
-      .gte(
-        "started_at",
-        last24.toISOString()
-      );
-
-  let todaySeconds =
-    0;
-
-  let seconds24 =
-    0;
-
-  for (
-    const row
-    of data || []
-  ) {
-
-    const seconds =
-      Math.max(
-        0,
-        Number(
-          row.active_seconds
-        ) || 0
-      );
-
-    seconds24 +=
-      seconds;
-
-    if (
-      new Date(
-        row.started_at
-      ) >=
-      todayStart
-    ) {
-
-      todaySeconds +=
-        seconds;
-    }
-  }
-
-  const todayPercent =
-    Math.min(
-      100,
-      (
-        todaySeconds /
-        DAILY_GOAL_SECONDS
-      ) *
-      100
-    );
-
-  const safePercent =
-    Math.min(
-      100,
-      (
-        seconds24 /
-        DAILY_GOAL_SECONDS
-      ) *
-      100
-    );
-
-  const todayDone =
-    todaySeconds >=
-    DAILY_GOAL_SECONDS;
-
-  const safe =
-    seconds24 >=
-    DAILY_GOAL_SECONDS;
-
-  const missingToday =
-    Math.max(
-      0,
-      DAILY_GOAL_SECONDS -
-      todaySeconds
-    );
-
-  const missing24 =
-    Math.max(
-      0,
-      DAILY_GOAL_SECONDS -
-      seconds24
-    );
-
-  let initial =
-    false;
-
-  let remaining =
-    0;
-
-  if (
-    currentProfile.activated_at
-  ) {
-
-    const elapsed =
-      Date.now() -
-      new Date(
-        currentProfile.activated_at
-      )
-      .getTime();
-
-    if (
-      elapsed <
-      SAFETY_WINDOW_MS
-    ) {
-
-      initial =
-        true;
-
-      remaining =
-        SAFETY_WINDOW_MS -
-        elapsed;
-    }
-  }
-
-  let statusHtml;
-
-  if (safe) {
-
-    statusHtml = `
-      <strong>✅ Cuenta al día</strong>
-      <div style="margin-top:5px;">
-        Ya completaste los 20 minutos requeridos
-        dentro de las últimas 24 horas.
-      </div>
-    `;
-
-  } else if (initial) {
-
-    statusHtml = `
-      <strong>🟡 Período inicial</strong>
-      <div style="margin-top:5px;">
-        Te faltan
-        ${formatGoalMinutes(
-          missing24
-        )}.
-        ⏱ ${formatRemainingTime(
-          remaining
-        )} restantes.
-      </div>
-    `;
-
-  } else {
-
-    statusHtml = `
-      <strong>⚠️ Riesgo de bloqueo</strong>
-      <div style="margin-top:5px;">
-        Te faltan
-        ${formatGoalMinutes(
-          missing24
-        )}
-        para volver a estar al día.
-      </div>
-    `;
-  }
-
-  $("dailyGoalContent").innerHTML = `
-
-    <div
-      style="
-        display:flex;
-        justify-content:space-between;
-        gap:12px;
-        flex-wrap:wrap;
-      "
-    >
-
-      <div>
-        <div
-          style="
-            font-size:20px;
-            font-weight:800;
-          "
-        >
-          🎯 Meta de hoy
-        </div>
-
-        <div style="opacity:.8;margin-top:4px;">
-          Estudia al menos 20 minutos cada día.
-        </div>
-      </div>
-
-      <strong>
-        ${formatGoalMinutes(
-          todaySeconds
-        )}
-        / 20 min
-      </strong>
-
-    </div>
-
-    <div
-      style="
-        height:12px;
-        margin-top:14px;
-        border-radius:999px;
-        overflow:hidden;
-        background:rgba(148,163,184,.18);
-      "
-    >
-      <div
-        style="
-          width:${todayPercent}%;
-          height:100%;
-          background:
-            linear-gradient(
-              90deg,
-              #3b82f6,
-              #22c55e
-            );
-        "
-      ></div>
-    </div>
-
-    <div style="margin-top:9px;">
-      ${
-        todayDone
-          ? "<strong>✅ Meta de hoy completada.</strong>"
-          : `
-              Te faltan
-              <strong>
-                ${formatGoalMinutes(
-                  missingToday
-                )}
-              </strong>
-              para completar tu meta.
-            `
-      }
-    </div>
-
-    <div
-      style="
-        margin-top:20px;
-        padding-top:18px;
-        border-top:
-          1px solid rgba(148,163,184,.18);
-      "
-    >
-
-      <div
-        style="
-          display:flex;
-          justify-content:space-between;
-          gap:10px;
-          flex-wrap:wrap;
-        "
-      >
-        <strong>
-          🛡️ Últimas 24 horas
-        </strong>
-
-        <strong>
-          ${formatGoalMinutes(
-            seconds24
-          )}
-          / 20 min
-        </strong>
-      </div>
-
-      <div
-        style="
-          height:9px;
-          margin-top:10px;
-          border-radius:999px;
-          overflow:hidden;
-          background:rgba(148,163,184,.18);
-        "
-      >
-        <div
-          style="
-            width:${safePercent}%;
-            height:100%;
-            background:${
-              safe
-                ? "#22c55e"
-                : "#f59e0b"
-            };
-          "
-        ></div>
-      </div>
-
-      <div
-        style="
-          margin-top:12px;
-          padding:12px 14px;
-          border-radius:12px;
-          background:rgba(148,163,184,.07);
-        "
-      >
-        ${statusHtml}
-      </div>
-
-    </div>
-
-  `;
-}
-
-
-/* ============================================================
    RACHA
    ============================================================ */
 
@@ -2185,11 +1693,12 @@ function ensureMotivationCard() {
 
   `;
 
-  $("dailyGoalCard")
-    ?.insertAdjacentElement(
-      "afterend",
-      card
-    );
+  const shield = $("foxyShieldCard");
+  if (shield?.parentElement) {
+    shield.insertAdjacentElement("afterend", card);
+  } else {
+    $("portalView")?.append(card);
+  }
 }
 
 
@@ -2987,16 +2496,12 @@ function showInactiveAccount(
       </div>
 
       <h2>
-        Cuenta bloqueada por inactividad
+        Acceso bloqueado
       </h2>
 
       <p>
-        No completaste al menos
-        <strong>
-          20 minutos de estudio activo
-        </strong>
-        dentro de las últimas
-        <strong>24 horas</strong>.
+        Tu Foxy's Shield se ha agotado.
+        Comunícate con tu profesor para que revise y reactive tu acceso.
       </p>
 
       <p>
@@ -5057,9 +4562,6 @@ $("backToPortal").onclick =
       );
 
 
-      await loadDailyGoal();
-
-
       await loadMotivationPanel();
     }
 
@@ -6234,9 +5736,6 @@ async function loadSession() {
     currentProfile.is_admin
   ) {
 
-    $("dailyGoalCard")
-      ?.remove();
-
     $("foxyShieldCard")
       ?.remove();
 
@@ -6272,9 +5771,6 @@ async function loadSession() {
 
 
     await loadFoxyShieldPanel();
-
-
-    await loadDailyGoal();
 
 
     await loadMotivationPanel();
@@ -6420,8 +5916,6 @@ setInterval(
       !currentProfile.is_admin &&
       currentProfile.is_active
     ) {
-
-      await loadDailyGoal();
     }
 
   },
