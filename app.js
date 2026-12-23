@@ -1613,119 +1613,6 @@ setInterval(
 
 
 /* ============================================================
-   FOXY'S SHIELD — PANEL DEL ESTUDIANTE
-   ============================================================ */
-
-function ensureShieldCard() {
-  if ($("foxyShieldCard")) return;
-
-  const card = document.createElement("section");
-  card.id = "foxyShieldCard";
-  card.style.cssText = `
-    margin:18px 0 22px;padding:20px;border-radius:20px;
-    border:1px solid rgba(59,130,246,.30);
-    background:linear-gradient(135deg,rgba(10,35,75,.96),rgba(12,57,105,.88));
-    color:#f8fafc;box-sizing:border-box;width:100%;
-  `;
-  card.innerHTML = `<div id="foxyShieldContent">Cargando Foxy's Shield...</div>`;
-
-  const welcome = $("welcomeTitle")?.parentElement;
-  const daily = $("dailyGoalCard");
-  if (daily?.parentElement) {
-    daily.insertAdjacentElement("beforebegin", card);
-  } else if (welcome?.parentElement) {
-    welcome.parentElement.insertBefore(card, welcome.nextSibling);
-  } else {
-    $("portalView")?.prepend(card);
-  }
-}
-
-function renderShieldChart(history, currentPoints) {
-  const rows = [...(history || [])].reverse();
-  const values = rows.map(row => Number(row.points_after)).filter(Number.isFinite);
-  if (!values.length || values[values.length - 1] !== currentPoints) values.push(currentPoints);
-  const points = values.slice(-20);
-  const width = 560, height = 150, pad = 12;
-  const coords = points.map((value, index) => {
-    const x = pad + (points.length <= 1 ? (width - 2 * pad) : index * (width - 2 * pad) / (points.length - 1));
-    const y = height - pad - (Math.max(0, Math.min(100, value)) / 100) * (height - 2 * pad);
-    return `${x},${y}`;
-  }).join(" ");
-  const last = points[points.length - 1] ?? currentPoints;
-  return `
-    <div style="margin-top:16px;padding:12px;border-radius:14px;background:rgba(2,12,27,.28);">
-      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <strong>📈 Evolución de tu escudo</strong><span style="opacity:.75;font-size:12px;">Últimos movimientos</span>
-      </div>
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Gráfico de evolución de puntos del escudo" style="display:block;width:100%;height:auto;margin-top:8px;">
-        <line x1="12" y1="12" x2="548" y2="12" stroke="rgba(255,255,255,.12)"/>
-        <line x1="12" y1="75" x2="548" y2="75" stroke="rgba(255,255,255,.12)"/>
-        <line x1="12" y1="138" x2="548" y2="138" stroke="rgba(255,255,255,.12)"/>
-        <polyline points="${coords}" fill="none" stroke="#60a5fa" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="${coords.split(" ").at(-1)?.split(",")[0] || 548}" cy="${height-pad-(Math.max(0,Math.min(100,last))/100)*(height-2*pad)}" r="5" fill="#bfdbfe"/>
-      </svg>
-      <div style="display:flex;justify-content:space-between;font-size:11px;opacity:.7;"><span>0 puntos</span><span>50</span><span>100 puntos</span></div>
-    </div>`;
-}
-
-async function loadFoxyShieldPanel() {
-  if (!currentProfile || currentProfile.is_admin || !currentProfile.is_active) return;
-  ensureShieldCard();
-  const target = $("foxyShieldContent");
-  if (!target) return;
-
-  const userId = currentProfile.id;
-  const [shieldResult, historyResult] = await Promise.all([
-    supabase.from("student_shields")
-      .select("points,partial_study_seconds,is_depleted,last_calculated_at")
-      .eq("user_id", userId).maybeSingle(),
-    supabase.from("shield_history")
-      .select("points_change,points_after,event_type,created_at")
-      .eq("user_id", userId).order("created_at", { ascending: false }).limit(20)
-  ]);
-
-  if (shieldResult.error || historyResult.error) {
-    console.error("Foxy's Shield: no se pudo cargar el panel:", shieldResult.error || historyResult.error);
-    target.innerHTML = `<strong>🛡️ Foxy's Shield</strong><p style="margin-bottom:0;opacity:.85;">No se pudieron cargar tus puntos. Comprueba los permisos de lectura de student_shields y shield_history para el estudiante autenticado.</p>`;
-    return;
-  }
-
-  const shield = shieldResult.data;
-  if (!shield) {
-    target.innerHTML = `<strong>🛡️ Foxy's Shield</strong><p style="margin-bottom:0;">Tu escudo todavía no tiene un registro inicial. Pide al administrador que revise tu activación.</p>`;
-    return;
-  }
-
-  const points = Math.max(0, Math.min(100, Number(shield.points) || 0));
-  const partial = Math.max(0, Number(shield.partial_study_seconds) || 0);
-  const progress = Math.min(100, partial / 1200 * 100);
-  const depleted = !!shield.is_depleted;
-  const status = depleted ? "Escudo agotado" : points >= 100 ? "Escudo al máximo" : "Escudo activo";
-  target.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
-      <div><div style="font-size:21px;font-weight:850;">🛡️ Foxy's Shield</div>
-        <div style="margin-top:5px;opacity:.8;font-size:13px;">Tu protección mientras estudias.</div></div>
-      <span style="padding:6px 11px;border-radius:999px;background:${depleted ? "rgba(239,68,68,.22)" : "rgba(34,197,94,.16)"};font-size:12px;font-weight:750;">${status}</span>
-    </div>
-    <div style="display:flex;align-items:end;gap:10px;margin-top:18px;">
-      <div style="font-size:42px;line-height:1;font-weight:900;">${points.toFixed(2)}</div>
-      <div style="padding-bottom:4px;opacity:.75;">/ 100 puntos</div>
-    </div>
-    <div style="height:13px;margin-top:12px;border-radius:99px;background:rgba(255,255,255,.13);overflow:hidden;">
-      <div style="height:100%;width:${points}%;border-radius:99px;background:linear-gradient(90deg,#2563eb,#38bdf8);"></div>
-    </div>
-    <div style="margin-top:16px;padding:13px;border-radius:13px;background:rgba(255,255,255,.07);">
-      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong>🎁 Próxima recompensa</strong><strong>${Math.floor(partial / 60)} / 20 min</strong></div>
-      <div style="height:8px;margin-top:9px;border-radius:99px;background:rgba(255,255,255,.13);overflow:hidden;"><div style="height:100%;width:${progress}%;background:#22c55e;"></div></div>
-      <div style="font-size:12px;opacity:.78;margin-top:7px;">Cada 20 minutos de estudio válido: +5 puntos (sin superar 100).</div>
-    </div>
-    ${renderShieldChart(historyResult.data || [], points)}
-    <div style="font-size:11px;opacity:.62;margin-top:10px;">Actualizado: ${formatDateTime(shield.last_calculated_at)}</div>
-  `;
-}
-
-
-/* ============================================================
    META DIARIA
    ============================================================ */
 
@@ -1948,46 +1835,15 @@ async function loadDailyGoal() {
     }
   }
 
-  let statusHtml;
-
-  if (safe) {
-
-    statusHtml = `
-      <strong>✅ Cuenta al día</strong>
-      <div style="margin-top:5px;">
-        Ya completaste los 20 minutos requeridos
-        dentro de las últimas 24 horas.
-      </div>
-    `;
-
-  } else if (initial) {
-
-    statusHtml = `
-      <strong>🟡 Período inicial</strong>
-      <div style="margin-top:5px;">
-        Te faltan
-        ${formatGoalMinutes(
-          missing24
-        )}.
-        ⏱ ${formatRemainingTime(
-          remaining
-        )} restantes.
-      </div>
-    `;
-
-  } else {
-
-    statusHtml = `
-      <strong>⚠️ Riesgo de bloqueo</strong>
-      <div style="margin-top:5px;">
-        Te faltan
-        ${formatGoalMinutes(
-          missing24
-        )}
-        para volver a estar al día.
-      </div>
-    `;
-  }
+  // La meta diaria es únicamente informativa. No genera bloqueos,
+  // desactivaciones ni consecuencias sobre el acceso del estudiante.
+  const statusHtml = `
+    <strong>📘 Seguimiento de estudio</strong>
+    <div style="margin-top:5px;">
+      Esta meta es orientativa. Puedes estudiar a tu ritmo;
+      no cumplirla no bloquea ni desactiva tu cuenta.
+    </div>
+  `;
 
   $("dailyGoalContent").innerHTML = `
 
@@ -2011,7 +1867,7 @@ async function loadDailyGoal() {
         </div>
 
         <div style="opacity:.8;margin-top:4px;">
-          Estudia al menos 20 minutos cada día.
+          Tu tiempo de estudio diario es informativo y no condiciona el acceso.
         </div>
       </div>
 
@@ -2987,16 +2843,13 @@ function showInactiveAccount(
       </div>
 
       <h2>
-        Cuenta bloqueada por inactividad
+        Acceso a la cuenta desactivado
       </h2>
 
       <p>
-        No completaste al menos
-        <strong>
-          20 minutos de estudio activo
-        </strong>
-        dentro de las últimas
-        <strong>24 horas</strong>.
+        Tu cuenta está actualmente desactivada.
+        La meta diaria de 20 minutos no debe utilizarse
+        como motivo para bloquear o desactivar estudiantes.
       </p>
 
       <p>
@@ -6237,9 +6090,6 @@ async function loadSession() {
     $("dailyGoalCard")
       ?.remove();
 
-    $("foxyShieldCard")
-      ?.remove();
-
     $("motivationCard")
       ?.remove();
 
@@ -6269,9 +6119,6 @@ async function loadSession() {
       "PORTAL",
       "Portal principal"
     );
-
-
-    await loadFoxyShieldPanel();
 
 
     await loadDailyGoal();
@@ -6427,16 +6274,6 @@ setInterval(
   },
   60000
 );
-
-setInterval(
-  async () => {
-    if (currentProfile && !currentProfile.is_admin && currentProfile.is_active) {
-      await loadFoxyShieldPanel();
-    }
-  },
-  60000
-);
-
 
 
 setInterval(
