@@ -4247,16 +4247,25 @@ function preparePrivateCourseHtml(
       }
 
 
-      // El audio o video reproduciéndose cuenta como estudio activo aunque
-      // el alumno no tenga que tocar la pantalla durante la reproducción.
+      // Foxy's Shield: audio, video y voz automática cuentan
+      // como actividad multimedia mientras la pestaña está visible.
       setInterval(function () {
+        if (document.hidden) return;
+
         const mediaPlaying = Array.from(
           document.querySelectorAll("audio, video")
         ).some(function (media) {
           return !media.paused && !media.ended && media.currentTime > 0;
         });
 
-        if (mediaPlaying && !document.hidden) {
+        const speechPlaying =
+          !!window.speechSynthesis &&
+          (
+            window.speechSynthesis.speaking ||
+            window.speechSynthesis.pending
+          );
+
+        if (mediaPlaying || speechPlaying) {
           sendShieldMediaSignal("media_playing");
         }
       }, 15000);
