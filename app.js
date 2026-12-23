@@ -3992,6 +3992,66 @@ function preparePrivateCourseHtml(
         parent.postMessage({ type: "SHIELD_ACTIVITY", signalType: signalType }, "*");
       }
 
+      // Foxy's Shield: detectar también la voz generada por speechSynthesis.
+      // Se envía una señal al comenzar y se detiene al pausar/cancelar/terminar.
+      (function installSpeechSynthesisTracking() {
+        if (!window.speechSynthesis || window.__foxyShieldSpeechTracking) return;
+        window.__foxyShieldSpeechTracking = true;
+        const synth = window.speechSynthesis;
+        const originalSpeak = synth.speak.bind(synth);
+        const originalCancel = synth.cancel.bind(synth);
+        const originalPause = synth.pause.bind(synth);
+        const originalResume = synth.resume.bind(synth);
+        let finishTimer = null;
+        let activeUtterances = 0;
+
+        function reportFinishedWhenQueueEmpty() {
+          clearTimeout(finishTimer);
+          finishTimer = setTimeout(function () {
+            if (activeUtterances <= 0 && !synth.speaking && !synth.pending) {
+              sendShieldMediaSignal("media_stopped");
+            }
+          }, 180);
+        }
+
+        synth.speak = function (utterance) {
+          if (utterance && typeof utterance.addEventListener === "function" && !utterance.__foxyShieldTracked) {
+            utterance.__foxyShieldTracked = true;
+            let started = false;
+            utterance.addEventListener("start", function () {
+              started = true;
+              activeUtterances++;
+              clearTimeout(finishTimer);
+              sendShieldMediaSignal("media_playing");
+            });
+            const finish = function () {
+              if (started) activeUtterances = Math.max(0, activeUtterances - 1);
+              reportFinishedWhenQueueEmpty();
+            };
+            utterance.addEventListener("end", finish);
+            utterance.addEventListener("error", finish);
+          }
+          return originalSpeak(utterance);
+        };
+
+        synth.cancel = function () {
+          activeUtterances = 0;
+          const result = originalCancel();
+          sendShieldMediaSignal("media_stopped");
+          return result;
+        };
+        synth.pause = function () {
+          const result = originalPause();
+          sendShieldMediaSignal("media_paused");
+          return result;
+        };
+        synth.resume = function () {
+          const result = originalResume();
+          if (synth.speaking || synth.pending) sendShieldMediaSignal("media_playing");
+          return result;
+        };
+      })();
+
       // Eventos reales del reproductor; el progreso automático no genera señales académicas.
       document.addEventListener("play", function (event) {
         if (event.target && (event.target.tagName === "AUDIO" || event.target.tagName === "VIDEO")) {
