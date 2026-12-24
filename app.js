@@ -1188,7 +1188,7 @@ async function saveStudyTime() {
     return;
   }
 
-  await supabase
+  const { error } = await supabase
     .from(
       "study_activity"
     )
@@ -1204,6 +1204,10 @@ async function saveStudyTime() {
       "user_id",
       currentProfile.id
     );
+
+  if (error) {
+    console.error("No se pudo guardar el tiempo de estudio:", error);
+  }
 }
 
 
@@ -4241,7 +4245,14 @@ window.addEventListener(
     if (message.type === "SHIELD_ACTIVITY") {
       if (currentProfile && !currentProfile.is_admin && !document.hidden) {
         sendShieldActivitySignal(message.signalType);
-        if (message.signalType === "academic") markStudyActivity();
+        // La reproducción activa en el curso también mantiene viva la sesión
+        // histórica; las señales de pausa o detención no renuevan la actividad.
+        if (
+          message.signalType === "academic" ||
+          message.signalType === "media_playing"
+        ) {
+          markStudyActivity();
+        }
       }
       return;
     }
