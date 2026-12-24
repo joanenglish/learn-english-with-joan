@@ -1211,6 +1211,85 @@ async function saveStudyTime() {
 }
 
 
+/* ============================================================
+   FOXY'S SHIELD — INTERVALOS ACADÉMICOS
+   Mantiene los eventos pendientes en memoria y reutiliza el mismo
+   UUID al reintentar, para que Supabase no duplique un intervalo.
+   ============================================================ */
+
+const pendingFoxyAcademicSegments = [];
+let foxyAcademicFlushBusy = false;
+
+function queueFoxyAcademicSegment(startMs, endMs) {
+  if (
+    !currentProfile ||
+    currentProfile.is_admin ||
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    endMs <= startMs
+  ) {
+    return;
+  }
+
+  const durationMs = endMs - startMs;
+
+  // La función SQL acepta intervalos de hasta 20 segundos.
+  if (durationMs > 20000) return;
+
+  pendingFoxyAcademicSegments.push({
+    eventId: createShieldSignalId(),
+    userId: currentProfile.id,
+    startedAt: new Date(startMs).toISOString(),
+    endedAt: new Date(endMs).toISOString()
+  });
+}
+
+async function flushFoxyAcademicSegments() {
+  if (
+    foxyAcademicFlushBusy ||
+    !currentProfile ||
+    currentProfile.is_admin
+  ) {
+    return;
+  }
+
+  foxyAcademicFlushBusy = true;
+
+  try {
+    // No enviar eventos de una cuenta distinta si se cambió de usuario.
+    while (pendingFoxyAcademicSegments.length > 0) {
+      const segment = pendingFoxyAcademicSegments[0];
+
+      if (segment.userId !== currentProfile.id) {
+        break;
+      }
+
+      const { error } = await supabase.rpc(
+        "foxy_record_academic_segment",
+        {
+          p_event_id: segment.eventId,
+          p_started_at: segment.startedAt,
+          p_ended_at: segment.endedAt
+        }
+      );
+
+      if (error) {
+        // Se conserva el mismo UUID para un reintento idempotente.
+        console.error(
+          "Foxy's Shield: intervalo académico pendiente de reintento:",
+          error
+        );
+        break;
+      }
+
+      pendingFoxyAcademicSegments.shift();
+    }
+  } finally {
+    foxyAcademicFlushBusy = false;
+  }
+}
+
+
 async function finishStudySession() {
 
   if (
@@ -1257,52 +1336,67 @@ async function finishStudySession() {
 }
 
 
+let studyHeartbeatBusy = false;
+
 setInterval(
 
   async () => {
 
-    const now =
-      Date.now();
+    if (studyHeartbeatBusy) return;
 
-    const elapsed =
-      Math.max(
+    studyHeartbeatBusy = true;
+
+    try {
+      const now = Date.now();
+
+      const elapsed = Math.max(
         0,
         Math.floor(
-          (
-            now -
-            studyLastTick
-          ) /
-          1000
+          (now - studyLastTick) / 1000
         )
       );
 
-    studyLastTick =
-      now;
+      studyLastTick = now;
 
-    if (
-      !studySessionId
-    ) {
+      if (!studySessionId) {
+        return;
+      }
 
-      return;
+      if (
+        !document.hidden &&
+        (now - studyLastInteraction) <= STUDY_IDLE_LIMIT_MS
+      ) {
+        const validSeconds = Math.min(elapsed, 20);
+
+        if (validSeconds > 0) {
+          studyActiveSeconds += validSeconds;
+
+          const segmentEnd = now;
+          const segmentStart =
+            segmentEnd - (validSeconds * 1000);
+
+          queueFoxyAcademicSegment(
+            segmentStart,
+            segmentEnd
+          );
+        }
+      }
+
+      // Primero intenta entregar los intervalos nuevos; si falla,
+      // quedan en cola para el siguiente heartbeat.
+      await flushFoxyAcademicSegments();
+
+      // El registro histórico original sigue siendo independiente.
+      await saveStudyTime();
+
+    } catch (error) {
+      console.error(
+        "Foxy's Shield: error en heartbeat académico:",
+        error
+      );
+    } finally {
+      studyHeartbeatBusy = false;
     }
-
-    if (
-      !document.hidden &&
-      (
-        now -
-        studyLastInteraction
-      ) <=
-      STUDY_IDLE_LIMIT_MS
-    ) {
-
-      studyActiveSeconds +=
-        Math.min(
-          elapsed,
-          20
-        );
-    }
-
-    await saveStudyTime();
 
   },
 
