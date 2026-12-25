@@ -5160,6 +5160,20 @@ async function loadUsers() {
     return;
   }
 
+  // Foxy's Shield: resumen de puntos para el panel admin.
+  const {
+    data: shieldRows,
+    error: shieldRowsError
+  } = await supabase.rpc("admin_list_foxy_shields");
+
+  if (shieldRowsError) {
+    console.error("No se pudieron cargar los escudos para el panel admin:", shieldRowsError);
+  }
+
+  const shieldAdminMap = new Map(
+    (shieldRows || []).map(row => [row.user_id, row])
+  );
+
 
   const {
     data: accessRows
@@ -5607,6 +5621,37 @@ async function loadUsers() {
                 </div>
 
                ${foxyHtml}
+
+${(() => {
+  const shieldAdmin = shieldAdminMap.get(profile.id);
+  const hasShield = !!shieldAdmin;
+  const shieldPoints = hasShield ? Math.max(0, Math.min(100, Number(shieldAdmin.points) || 0)) : 0;
+  return `
+    <section class="foxy-admin-points" style="margin-top:15px;padding:14px;border-radius:14px;border:1px solid rgba(59,130,246,.28);background:rgba(37,99,235,.07);">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;">
+        <strong>🛡️ Foxy's Shield — Puntos manuales</strong>
+        <strong>${hasShield ? `${shieldPoints.toFixed(2)} / 100 puntos` : "Sin escudo inicializado"}</strong>
+      </div>
+      ${hasShield ? `
+        <div style="height:8px;margin-top:9px;border-radius:99px;background:rgba(128,128,128,.18);overflow:hidden;">
+          <div style="height:100%;width:${shieldPoints}%;background:#2563eb;border-radius:99px;"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px;margin-top:12px;">
+          <label style="font-size:12px;display:grid;gap:5px;">Cantidad de puntos
+            <input type="number" class="foxy-admin-amount" data-id="${profile.id}" min="0.01" max="100" step="0.01" placeholder="Ej. 10" style="width:100%;box-sizing:border-box;padding:9px;border-radius:8px;">
+          </label>
+          <label style="font-size:12px;display:grid;gap:5px;">Motivo
+            <input type="text" class="foxy-admin-reason" data-id="${profile.id}" maxlength="250" placeholder="Motivo del ajuste" style="width:100%;box-sizing:border-box;padding:9px;border-radius:8px;">
+          </label>
+        </div>
+        <button type="button" class="foxy-admin-add-button" data-id="${profile.id}" style="margin-top:10px;padding:10px 15px;border:0;border-radius:9px;background:#2563eb;color:white;font-weight:700;cursor:pointer;">Agregar puntos</button>
+        <div class="foxy-admin-feedback" data-id="${profile.id}" role="status" aria-live="polite" style="margin-top:8px;font-size:12px;"></div>
+        ${shieldAdmin.is_depleted ? `<div style="margin-top:7px;font-size:12px;color:#b45309;">El escudo figura agotado. Agregar puntos no activa una cuenta bloqueada; la activación se administra por separado.</div>` : ""}
+      ` : `<p style="margin:8px 0 0;font-size:13px;opacity:.8;">Este estudiante todavía no tiene una fila en student_shields. No se puede agregar puntos desde aquí hasta que su escudo sea inicializado.</p>`}
+    </section>
+  `;
+})()}
+
                
                 ${renderStudyStats(
                   stats
@@ -5634,6 +5679,65 @@ async function loadUsers() {
   setupStudentDropdowns();
 
   filterStudentCards();
+
+  // Agregar puntos manuales mediante RPC segura; el servidor registra
+  // el movimiento en shield_history dentro de la misma transacción.
+  document.querySelectorAll(".foxy-admin-add-button").forEach(button => {
+    button.addEventListener("click", async () => {
+      const userId = button.dataset.id;
+      const amountInput = document.querySelector(`.foxy-admin-amount[data-id="${userId}"]`);
+      const reasonInput = document.querySelector(`.foxy-admin-reason[data-id="${userId}"]`);
+      const feedback = document.querySelector(`.foxy-admin-feedback[data-id="${userId}"]`);
+      const amount = Number(amountInput?.value);
+      const reason = String(reasonInput?.value || "").trim();
+
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 100) {
+        if (feedback) feedback.textContent = "Indica una cantidad mayor que 0 y no superior a 100.";
+        return;
+      }
+      if (reason.length < 3 || reason.length > 250) {
+        if (feedback) feedback.textContent = "Escribe un motivo de entre 3 y 250 caracteres.";
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = "Agregando...";
+      if (feedback) feedback.textContent = "Procesando ajuste seguro...";
+
+      try {
+        const { data, error: addError } = await supabase.rpc("admin_add_foxy_shield_points", {
+          p_target_user: userId,
+          p_points: amount,
+          p_reason: reason
+        });
+        if (addError) throw addError;
+
+        const result = Array.isArray(data) ? data[0] : data;
+        if (!result) throw new Error("La operación no devolvió el resultado esperado.");
+
+        const added = Number(result.points_added) || 0;
+        const after = Number(result.points_after) || 0;
+        if (feedback) {
+          feedback.textContent = `Se agregaron ${added.toFixed(2)} puntos. Nuevo saldo: ${after.toFixed(2)} / 100.`;
+          feedback.style.color = "#15803d";
+        }
+        if (amountInput) amountInput.value = "";
+        if (reasonInput) reasonInput.value = "";
+        await loadUsers();
+      } catch (err) {
+        console.error("Foxy's Shield: no se pudieron agregar puntos:", err);
+        if (feedback) {
+          feedback.textContent = err?.message || "No se pudieron agregar los puntos.";
+          feedback.style.color = "#b91c1c";
+        }
+      } finally {
+        if (button.isConnected) {
+          button.disabled = false;
+          button.textContent = "Agregar puntos";
+        }
+      }
+    });
+  });
 
 
   document
