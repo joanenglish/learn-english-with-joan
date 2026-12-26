@@ -4885,7 +4885,7 @@ function renderStudyStats(
         <div class="stat">
           <strong>
             ${formatStudyTime(
-              summary.todaySeconds
+              Number(summary.today_seconds) || 0
             )}
           </strong>
           <span>Hoy</span>
@@ -4894,7 +4894,7 @@ function renderStudyStats(
         <div class="stat">
           <strong>
             ${formatStudyTime(
-              summary.weekSeconds
+              Number(summary.week_seconds) || 0
             )}
           </strong>
           <span>Últimos 7 días</span>
@@ -4902,7 +4902,7 @@ function renderStudyStats(
 
         <div class="stat">
           <strong>
-            ${summary.activeDays}
+            ${Number(summary.active_days) || 0}
           </strong>
           <span>Días activos</span>
         </div>
@@ -4910,7 +4910,7 @@ function renderStudyStats(
         <div class="stat">
           <strong>
             ${formatStudyTime(
-              summary.totalSeconds
+              Number(summary.total_seconds) || 0
             )}
           </strong>
           <span>Total</span>
@@ -5073,16 +5073,13 @@ function setupStudentDropdowns() {
 }
 
 
-function renderVisibilityEvents(rows) {
+function renderVisibilityEvents(summary) {
 
-  const events = (rows || [])
-    .filter(row =>
-      row.course_code === "PORTAL" &&
-      String(row.section_name || "").startsWith("VISIBILITY:")
-    )
-    .sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
-
-  const recent = events.slice(0, 5);
+  // El RPC entrega únicamente el total y los cinco eventos más recientes.
+  const eventsCount = Math.max(0, Number(summary?.visibility_count) || 0);
+  const recent = Array.isArray(summary?.visibility_recent)
+    ? summary.visibility_recent.slice(0, 5)
+    : [];
   const formatDate = value => {
     if (!value) return "Sin registrar";
     const date = new Date(value);
@@ -5104,7 +5101,7 @@ function renderVisibilityEvents(rows) {
     <div style="margin-top:12px;padding:14px;border:1px solid rgba(148,163,184,.22);border-radius:14px;">
       <strong>🧭 Cambios fuera de la pestaña del portal</strong>
       <div style="margin-top:6px;font-size:13px;opacity:.85;">
-        Registros detectados: <strong>${events.length}</strong>
+        Registros detectados: <strong>${eventsCount}</strong>
       </div>
       <div style="margin-top:8px;font-size:12px;opacity:.75;">
         Esto indica que la pestaña quedó oculta o perdió visibilidad; no identifica si abrió TikTok u otra aplicación.
@@ -5187,32 +5184,39 @@ async function loadUsers() {
       );
 
 
-  // FIX ADMIN: cargar todos los registros, no solo los primeros 1,000.
-  // Este cambio solo afecta la consulta de actividad usada por el panel admin.
-  const activityRows = [];
-  const activityPageSize = 1000;
-  let activityFrom = 0;
+  // Estadísticas de estudio calculadas en PostgreSQL.
+  // El panel recibe una fila resumida por estudiante, no todo study_activity.
+  const studyTimezone =
+    Intl.DateTimeFormat().resolvedOptions().timeZone ||
+    "America/Santo_Domingo";
 
-  while (true) {
-    const {
-      data: activityPage,
-      error: activityError
-    } = await supabase
-      .from("study_activity")
-      .select("user_id,course_code,section_name,started_at,ended_at,active_seconds")
-      .order("started_at", { ascending: true })
-      .range(activityFrom, activityFrom + activityPageSize - 1);
+  const {
+    data: studySummaryRows,
+    error: studySummaryError
+  } = await supabase.rpc("admin_get_study_summaries", {
+    p_today_start: startOfToday().toISOString(),
+    p_week_start: startOfLast7Days().toISOString(),
+    p_timezone: studyTimezone
+  });
 
-    if (activityError) {
-      console.error("Error al cargar la actividad de estudio del panel administrador:", activityError);
-      return;
+  if (studySummaryError) {
+    console.error(
+      "No se pudieron cargar los resúmenes de estudio del panel administrador:",
+      studySummaryError
+    );
+    const statsNotice = $("adminStats");
+    if (statsNotice) {
+      statsNotice.insertAdjacentHTML(
+        "beforeend",
+        '<div style="grid-column:1/-1;margin-top:8px;color:#b45309;font-size:13px;">No se pudieron cargar las estadísticas. Verifica que esté instalada la función admin_get_study_summaries.</div>'
+      );
     }
-
-    if (!activityPage || activityPage.length === 0) break;
-    activityRows.push(...activityPage);
-    if (activityPage.length < activityPageSize) break;
-    activityFrom += activityPageSize;
+    return;
   }
+
+  const studySummaryMap = new Map(
+    (studySummaryRows || []).map(row => [row.user_id, row])
+  );
   // Foxy's Chunk Quest: cargar progreso de todos los estudiantes.
   const {
     data: foxyProgressRows,
@@ -5265,38 +5269,6 @@ async function loadUsers() {
       )
       .add(
         row.course_code
-      );
-  }
-
-
-  const activityMap =
-    new Map();
-
-
-  for (
-    const row
-    of activityRows || []
-  ) {
-
-    if (
-      !activityMap.has(
-        row.user_id
-      )
-    ) {
-
-      activityMap.set(
-        row.user_id,
-        []
-      );
-    }
-
-
-    activityMap
-      .get(
-        row.user_id
-      )
-      .push(
-        row
       );
   }
 
@@ -5439,13 +5411,14 @@ async function loadUsers() {
           const foxyProgress =
             foxyProgressMap.get(profile.id) || null;
           
-          const stats =
-            buildStudySummary(
-              activityMap.get(
-                profile.id
-              ) ||
-              []
-            );
+          const stats = studySummaryMap.get(profile.id) || {
+            today_seconds: 0,
+            week_seconds: 0,
+            total_seconds: 0,
+            active_days: 0,
+            visibility_count: 0,
+            visibility_recent: []
+          };
 
 
           const status =
@@ -5657,9 +5630,7 @@ ${(() => {
                   stats
                 )}
 
-                ${renderVisibilityEvents(
-                  activityMap.get(profile.id) || []
-                )}
+                ${renderVisibilityEvents(stats)}
 
               </div>
 
