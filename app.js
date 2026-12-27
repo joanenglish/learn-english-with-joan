@@ -590,8 +590,23 @@ function openShieldActivitySession(courseCode, sectionName) {
 }
 
 async function sendShieldActivitySignal(signalType) {
-  if (!shieldSessionId || !currentProfile || currentProfile.is_admin || document.hidden) return;
+  if (!currentProfile || currentProfile.is_admin || document.hidden) return;
   if (!["academic", "media_playing", "media_paused", "media_stopped"].includes(signalType)) return;
+
+  // No abrir una sesión de Shield al entrar al curso.
+  // Se crea únicamente cuando llega una señal real desde el contenido académico
+  // o desde un reproductor educativo.
+  if (!shieldSessionId) {
+    // Las señales de pausa/detención no deben crear una sesión por sí solas.
+    if (!["academic", "media_playing"].includes(signalType)) return;
+    if (!currentCourseCode || currentCourseCode === "PORTAL") return;
+    await openShieldActivitySession(
+      currentCourseCode,
+      currentCourseTitle || currentCourseCode
+    );
+  }
+
+  if (!shieldSessionId || document.hidden) return;
   const sessionId = shieldSessionId;
   const { error } = await supabase.rpc("shield_receive_activity_signal", {
     p_session_id: sessionId,
@@ -944,33 +959,11 @@ function getDominicanWeekdayIndex() {
    ============================================================ */
 
 function markStudyActivity() {
-
-  studyLastInteraction =
-    Date.now();
+  // Solo los mensajes originados dentro del iframe del curso (o la señal
+  // multimedia válida) pueden renovar el tiempo de estudio del curso.
+  if (!currentCourseCode || currentCourseCode === "PORTAL") return;
+  studyLastInteraction = Date.now();
 }
-
-
-[
-  "mousedown",
-  "mousemove",
-  "keydown",
-  "touchstart",
-  "scroll",
-  "click"
-]
-.forEach(
-  eventName => {
-
-    document.addEventListener(
-      eventName,
-      markStudyActivity,
-      {
-        passive: true
-      }
-    );
-
-  }
-);
 
 
 async function recordPortalVisibilityChange() {
@@ -1011,8 +1004,6 @@ async function recordPortalVisibilityChange() {
       visibilityEventId = data.id;
       visibilityEventStartedAt = startedAt;
     } else {
-      markStudyActivity();
-
       if (visibilityEventId) {
         const eventId = visibilityEventId;
         const startedAt = visibilityEventStartedAt;
@@ -1052,11 +1043,9 @@ document.addEventListener(
       // Al ocultar la pestaña, cerrar la sesión Shield: el audio en segundo plano
       // no debe generar tiempo válido.
       closeShieldActivitySession();
-    } else if (currentCourseCode && currentCourseCode !== "PORTAL") {
-      // Al regresar, abrir una sesión nueva. El audio activo volverá a señalizarse
-      // desde el iframe mediante su comprobación periódica.
-      openShieldActivitySession(currentCourseCode, currentCourseTitle || currentCourseCode);
     }
+    // Al regresar no se inicia tiempo ni se abre una sesión automáticamente.
+    // La siguiente interacción académica o reproducción válida abrirá Shield.
   }
 );
 
@@ -1131,8 +1120,10 @@ async function startStudySession(
   studyLastTick =
     Date.now();
 
+  // Entrar al curso no es una interacción académica.
+  // El primer tiempo válido comienza con una señal real desde el contenido.
   studyLastInteraction =
-    Date.now();
+    0;
 
   const {
     data,
@@ -1348,14 +1339,7 @@ setInterval(
 
     try {
       const now = Date.now();
-
-      const elapsed = Math.max(
-        0,
-        Math.floor(
-          (now - studyLastTick) / 1000
-        )
-      );
-
+      const previousTick = studyLastTick;
       studyLastTick = now;
 
       if (!studySessionId) {
@@ -1364,16 +1348,24 @@ setInterval(
 
       if (
         !document.hidden &&
+        currentCourseCode &&
+        currentCourseCode !== "PORTAL" &&
+        studyLastInteraction > 0 &&
         (now - studyLastInteraction) <= STUDY_IDLE_LIMIT_MS
       ) {
-        const validSeconds = Math.min(elapsed, 20);
+        // No contar el tiempo anterior a la primera interacción real.
+        // Cada intervalo enviado a Foxy's Shield queda limitado a 20 segundos.
+        const segmentStart = Math.max(
+          previousTick,
+          studyLastInteraction,
+          now - 20000
+        );
+        const segmentEnd = now;
+        const durationMs = Math.max(0, segmentEnd - segmentStart);
+        const validSeconds = Math.floor(durationMs / 1000);
 
-        if (validSeconds > 0) {
+        if (durationMs > 0) {
           studyActiveSeconds += validSeconds;
-
-          const segmentEnd = now;
-          const segmentStart =
-            segmentEnd - (validSeconds * 1000);
 
           queueFoxyAcademicSegment(
             segmentStart,
@@ -3173,11 +3165,7 @@ if (foxyMascot) {
       : course.title
   );
 
-  await openShieldActivitySession(
-    courseCode,
-    resume && progress?.last_section ? progress.last_section : course.title
-  );
-
+  // Foxy's Shield abrirá su sesión al recibir la primera señal académica válida.
   await loadPrivateCourseFile(
     fileName,
     course.title,
@@ -4557,8 +4545,7 @@ window.addEventListener(
         "LISTENING",
         currentCourseTitle
       );
-      await openShieldActivitySession("LISTENING", currentCourseTitle);
-
+      // La sesión Shield se abrirá al comenzar una actividad válida dentro del contenido.
       await loadPrivateCourseFile(
         fileName,
         currentCourseTitle,
@@ -4613,8 +4600,7 @@ window.addEventListener(
         "SPEAKING",
         currentCourseTitle
       );
-      await openShieldActivitySession("SPEAKING", currentCourseTitle);
-
+      // La sesión Shield se abrirá al comenzar una actividad válida dentro del contenido.
       await loadPrivateCourseFile(
         fileName,
         currentCourseTitle,
