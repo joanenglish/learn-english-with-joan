@@ -1208,8 +1208,37 @@ async function saveStudyTime() {
    UUID al reintentar, para que Supabase no duplique un intervalo.
    ============================================================ */
 
-const pendingFoxyAcademicSegments = [];
+const FOXY_ACADEMIC_QUEUE_KEY = "foxy_academic_segments_v1";
+const pendingFoxyAcademicSegments = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FOXY_ACADEMIC_QUEUE_KEY) || "[]");
+    if (!Array.isArray(saved)) return [];
+    return saved.filter(segment =>
+      segment &&
+      typeof segment.eventId === "string" &&
+      typeof segment.userId === "string" &&
+      Number.isFinite(Date.parse(segment.startedAt)) &&
+      Number.isFinite(Date.parse(segment.endedAt)) &&
+      Date.parse(segment.endedAt) > Date.parse(segment.startedAt) &&
+      Date.parse(segment.endedAt) - Date.parse(segment.startedAt) <= 20000
+    );
+  } catch (error) {
+    console.warn("Foxy's Shield: no se pudo recuperar la cola local:", error);
+    return [];
+  }
+})();
 let foxyAcademicFlushBusy = false;
+
+function persistFoxyAcademicQueue() {
+  try {
+    localStorage.setItem(
+      FOXY_ACADEMIC_QUEUE_KEY,
+      JSON.stringify(pendingFoxyAcademicSegments)
+    );
+  } catch (error) {
+    console.error("Foxy's Shield: no se pudo guardar la cola local:", error);
+  }
+}
 
 function queueFoxyAcademicSegment(startMs, endMs) {
   if (
@@ -1223,8 +1252,6 @@ function queueFoxyAcademicSegment(startMs, endMs) {
   }
 
   const durationMs = endMs - startMs;
-
-  // La función SQL acepta intervalos de hasta 20 segundos.
   if (durationMs > 20000) return;
 
   pendingFoxyAcademicSegments.push({
@@ -1233,6 +1260,7 @@ function queueFoxyAcademicSegment(startMs, endMs) {
     startedAt: new Date(startMs).toISOString(),
     endedAt: new Date(endMs).toISOString()
   });
+  persistFoxyAcademicQueue();
 }
 
 async function flushFoxyAcademicSegments() {
@@ -1247,14 +1275,15 @@ async function flushFoxyAcademicSegments() {
   foxyAcademicFlushBusy = true;
 
   try {
-    // No enviar eventos de una cuenta distinta si se cambió de usuario.
-    while (pendingFoxyAcademicSegments.length > 0) {
-      const segment = pendingFoxyAcademicSegments[0];
+    // Procesa solo eventos del usuario autenticado; los de otra cuenta
+    // permanecen aislados y no bloquean la cola de este estudiante.
+    while (true) {
+      const segmentIndex = pendingFoxyAcademicSegments.findIndex(
+        item => item.userId === currentProfile.id
+      );
+      if (segmentIndex < 0) break;
 
-      if (segment.userId !== currentProfile.id) {
-        break;
-      }
-
+      const segment = pendingFoxyAcademicSegments[segmentIndex];
       const { error } = await supabase.rpc(
         "foxy_record_academic_segment",
         {
@@ -1265,7 +1294,7 @@ async function flushFoxyAcademicSegments() {
       );
 
       if (error) {
-        // Se conserva el mismo UUID para un reintento idempotente.
+        // Conservar el UUID permite reintentar sin duplicar el intervalo.
         console.error(
           "Foxy's Shield: intervalo académico pendiente de reintento:",
           error
@@ -1273,13 +1302,13 @@ async function flushFoxyAcademicSegments() {
         break;
       }
 
-      pendingFoxyAcademicSegments.shift();
+      pendingFoxyAcademicSegments.splice(segmentIndex, 1);
+      persistFoxyAcademicQueue();
     }
   } finally {
     foxyAcademicFlushBusy = false;
   }
 }
-
 
 async function finishStudySession() {
 
