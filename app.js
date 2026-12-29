@@ -3811,6 +3811,15 @@ function preparePrivateCourseHtml(
         parent.postMessage({ type: "SHIELD_ACTIVITY", signalType: "academic" }, "*");
       }
 
+      // Mantener el registro durante lectura continua: los estudiantes pueden
+      // leer sin hacer clic, escribir ni desplazarse. Solo se envía mientras
+      // el documento del curso está visible; el portal valida también su
+      // propia visibilidad antes de sumar tiempo.
+      setInterval(function () {
+        if (document.hidden) return;
+        sendActivity();
+      }, 60000);
+
       function sendShieldMediaSignal(signalType) {
         if (document.hidden) return;
         parent.postMessage({ type: "SHIELD_ACTIVITY", signalType: signalType }, "*");
