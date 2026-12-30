@@ -541,6 +541,7 @@ let currentProfile =
 
 let studySessionId =
   null;
+let studySessionCourseCode = null;
 
 // Foxy's Shield: sesión independiente del registro histórico study_activity.
 let shieldSessionId = null;
@@ -1173,6 +1174,7 @@ async function startStudySession(
 
   studySessionId =
     data.id;
+  studySessionCourseCode = String(courseCode || "").trim().toUpperCase();
 }
 
 
@@ -1337,45 +1339,70 @@ async function finishStudySession() {
     !currentProfile ||
     currentProfile.is_admin
   ) {
-
-    studySessionId =
-      null;
-
+    studySessionId = null;
+    studySessionCourseCode = null;
     return;
   }
 
-  const sessionId =
-    studySessionId;
+  // Esperar a que termine cualquier guardado del heartbeat antes de cerrar
+  // la sesión, evitando que una actualización tardía sobrescriba el cierre.
+  while (studyHeartbeatBusy) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  studyHeartbeatBusy = true;
 
-  studySessionId =
-    null;
+  try {
+    const sessionId = studySessionId;
+    const sessionCourseCode = studySessionCourseCode;
+    const now = Date.now();
 
-  await supabase
-    .from(
-      "study_activity"
-    )
-    .update({
-      active_seconds:
-        studyActiveSeconds,
+    // Recuperar el tramo final desde el último heartbeat. Solo se cuenta
+    // si la misma lección sigue abierta, la pestaña está visible y no se
+    // ha superado el límite de inactividad.
+    if (
+      !document.hidden &&
+      sessionCourseCode &&
+      sessionCourseCode !== "PORTAL" &&
+      currentCourseCode === sessionCourseCode &&
+      studyLastInteraction > 0
+    ) {
+      const segmentStart = Math.max(studyLastTick, studyLastInteraction);
+      const segmentEnd = Math.min(now, studyLastInteraction + STUDY_IDLE_LIMIT_MS);
+      const durationMs = Math.max(0, segmentEnd - segmentStart);
 
-      ended_at:
-        new Date()
-          .toISOString()
-    })
-    .eq(
-      "id",
-      sessionId
-    )
-    .eq(
-      "user_id",
-      currentProfile.id
-    );
+      if (durationMs > 0) {
+        studyActiveMilliseconds += durationMs;
+        studyActiveSeconds = Math.floor(studyActiveMilliseconds / 1000);
+        queueFoxyAcademicInterval(segmentStart, segmentEnd);
+      }
+    }
 
-  studyActiveSeconds =
-    0;
+    studySessionId = null;
+    studySessionCourseCode = null;
+    studyLastTick = now;
 
-  studyActiveMilliseconds =
-    0;
+    const { error } = await supabase
+      .from("study_activity")
+      .update({
+        active_seconds: studyActiveSeconds,
+        ended_at: new Date(now).toISOString()
+      })
+      .eq("id", sessionId)
+      .eq("user_id", currentProfile.id);
+
+    if (error) {
+      console.error("No se pudo cerrar/guardar la sesión de estudio:", error);
+    }
+
+    void flushFoxyAcademicSegments().catch(error => {
+      console.error("Foxy's Shield: error procesando el tramo final:", error);
+    });
+
+    studyActiveSeconds = 0;
+    studyActiveMilliseconds = 0;
+  } finally {
+    studyHeartbeatBusy = false;
+  }
 }
 
 
@@ -3185,9 +3212,6 @@ async function openCourse(
       progress.last_file;
   }
 
-  currentCourseCode =
-    courseCode;
-
   currentCourseFile =
     fileName;
 
@@ -3217,6 +3241,9 @@ if (foxyMascot) {
       ? progress.last_section
       : course.title
   );
+
+  // Asignar el curso nuevo después de cerrar/guardar la sesión anterior.
+  currentCourseCode = courseCode;
 
   // Foxy's Shield abrirá su sesión al recibir la primera señal académica válida.
   await loadPrivateCourseFile(
