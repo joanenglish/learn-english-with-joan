@@ -630,6 +630,11 @@ function closeShieldActivitySession() {
 let studyActiveSeconds =
   0;
 
+// Conserva fracciones de segundo entre heartbeats; evita perder hasta
+// casi un segundo en cada ciclo de 15 segundos.
+let studyActiveMilliseconds =
+  0;
+
 let studyLastTick =
   Date.now();
 
@@ -1117,6 +1122,9 @@ async function startStudySession(
   studyActiveSeconds =
     0;
 
+  studyActiveMilliseconds =
+    0;
+
   studyLastTick =
     Date.now();
 
@@ -1263,6 +1271,18 @@ function queueFoxyAcademicSegment(startMs, endMs) {
   persistFoxyAcademicQueue();
 }
 
+// La RPC de Shield acepta intervalos de hasta 20 segundos. Si un heartbeat
+// se retrasa, dividimos el intervalo completo en fragmentos válidos en vez
+// de descartar todo lo que exceda los últimos 20 segundos.
+function queueFoxyAcademicInterval(startMs, endMs) {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
+
+  const maxSegmentMs = 20000;
+  for (let cursor = startMs; cursor < endMs; cursor += maxSegmentMs) {
+    queueFoxyAcademicSegment(cursor, Math.min(cursor + maxSegmentMs, endMs));
+  }
+}
+
 async function flushFoxyAcademicSegments() {
   if (
     foxyAcademicFlushBusy ||
@@ -1353,6 +1373,9 @@ async function finishStudySession() {
 
   studyActiveSeconds =
     0;
+
+  studyActiveMilliseconds =
+    0;
 }
 
 
@@ -1383,31 +1406,32 @@ setInterval(
         (now - studyLastInteraction) <= STUDY_IDLE_LIMIT_MS
       ) {
         // No contar el tiempo anterior a la primera interacción real.
-        // Cada intervalo enviado a Foxy's Shield queda limitado a 20 segundos.
+        // El contador histórico conserva todo el intervalo válido transcurrido;
+        // Shield recibe ese mismo intervalo dividido en segmentos de <=20 s.
         const segmentStart = Math.max(
           previousTick,
-          studyLastInteraction,
-          now - 20000
+          studyLastInteraction
         );
         const segmentEnd = now;
         const durationMs = Math.max(0, segmentEnd - segmentStart);
-        const validSeconds = Math.floor(durationMs / 1000);
 
         if (durationMs > 0) {
-          studyActiveSeconds += validSeconds;
+          studyActiveMilliseconds += durationMs;
+          studyActiveSeconds = Math.floor(studyActiveMilliseconds / 1000);
 
-          queueFoxyAcademicSegment(
+          queueFoxyAcademicInterval(
             segmentStart,
             segmentEnd
           );
         }
       }
 
-      // Primero intenta entregar los intervalos nuevos; si falla,
-      // quedan en cola para el siguiente heartbeat.
-      await flushFoxyAcademicSegments();
-
-      // El registro histórico original sigue siendo independiente.
+      // Guardar el contador histórico sin esperar a que la cola de Shield
+      // termine sus RPC. La cola se procesa en paralelo y conserva los UUID
+      // pendientes para reintentar sin duplicar intervalos.
+      void flushFoxyAcademicSegments().catch(error => {
+        console.error("Foxy's Shield: error inesperado procesando la cola académica:", error);
+      });
       await saveStudyTime();
 
     } catch (error) {
