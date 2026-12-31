@@ -541,7 +541,6 @@ let currentProfile =
 
 let studySessionId =
   null;
-let studySessionCourseCode = null;
 
 // Foxy's Shield: sesión independiente del registro histórico study_activity.
 let shieldSessionId = null;
@@ -1174,7 +1173,6 @@ async function startStudySession(
 
   studySessionId =
     data.id;
-  studySessionCourseCode = String(courseCode || "").trim().toUpperCase();
 }
 
 
@@ -1279,13 +1277,28 @@ function queueFoxyAcademicSegment(startMs, endMs) {
 function queueFoxyAcademicInterval(startMs, endMs) {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
 
-  const maxSegmentMs = 20000;
+  const maxSegmentMs = 60000;
   for (let cursor = startMs; cursor < endMs; cursor += maxSegmentMs) {
-    queueFoxyAcademicSegment(cursor, Math.min(cursor + maxSegmentMs, endMs));
+    const segmentEnd = Math.min(cursor + maxSegmentMs, endMs);
+    const last = pendingFoxyAcademicSegments[pendingFoxyAcademicSegments.length - 1];
+
+    // Unir tramos consecutivos del mismo estudiante: una RPC por minuto,
+    // sin perder segundos ni unir intervalos separados por inactividad.
+    if (
+      last &&
+      last.userId === currentProfile?.id &&
+      Math.abs(new Date(last.endedAt).getTime() - cursor) <= 1000 &&
+      (segmentEnd - new Date(last.startedAt).getTime()) <= maxSegmentMs
+    ) {
+      last.endedAt = new Date(segmentEnd).toISOString();
+    } else {
+      queueFoxyAcademicSegment(cursor, segmentEnd);
+    }
   }
+  persistFoxyAcademicQueue();
 }
 
-async function flushFoxyAcademicSegments() {
+async function flushFoxyAcademicSegments(force = false) {
   if (
     foxyAcademicFlushBusy ||
     !currentProfile ||
@@ -1306,6 +1319,8 @@ async function flushFoxyAcademicSegments() {
       if (segmentIndex < 0) break;
 
       const segment = pendingFoxyAcademicSegments[segmentIndex];
+      const segmentDurationMs = new Date(segment.endedAt).getTime() - new Date(segment.startedAt).getTime();
+      if (!force && segmentDurationMs < 60000) break;
       const { error } = await supabase.rpc(
         "foxy_record_academic_segment",
         {
@@ -1339,70 +1354,48 @@ async function finishStudySession() {
     !currentProfile ||
     currentProfile.is_admin
   ) {
-    studySessionId = null;
-    studySessionCourseCode = null;
+
+    studySessionId =
+      null;
+
     return;
   }
 
-  // Esperar a que termine cualquier guardado del heartbeat antes de cerrar
-  // la sesión, evitando que una actualización tardía sobrescriba el cierre.
-  while (studyHeartbeatBusy) {
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
-  studyHeartbeatBusy = true;
+  // Enviar el último tramo parcial de Shield antes de cerrar la sesión.
+  await flushFoxyAcademicSegments(true);
 
-  try {
-    const sessionId = studySessionId;
-    const sessionCourseCode = studySessionCourseCode;
-    const now = Date.now();
+  const sessionId =
+    studySessionId;
 
-    // Recuperar el tramo final desde el último heartbeat. Solo se cuenta
-    // si la misma lección sigue abierta, la pestaña está visible y no se
-    // ha superado el límite de inactividad.
-    if (
-      !document.hidden &&
-      sessionCourseCode &&
-      sessionCourseCode !== "PORTAL" &&
-      currentCourseCode === sessionCourseCode &&
-      studyLastInteraction > 0
-    ) {
-      const segmentStart = Math.max(studyLastTick, studyLastInteraction);
-      const segmentEnd = Math.min(now, studyLastInteraction + STUDY_IDLE_LIMIT_MS);
-      const durationMs = Math.max(0, segmentEnd - segmentStart);
+  studySessionId =
+    null;
 
-      if (durationMs > 0) {
-        studyActiveMilliseconds += durationMs;
-        studyActiveSeconds = Math.floor(studyActiveMilliseconds / 1000);
-        queueFoxyAcademicInterval(segmentStart, segmentEnd);
-      }
-    }
+  await supabase
+    .from(
+      "study_activity"
+    )
+    .update({
+      active_seconds:
+        studyActiveSeconds,
 
-    studySessionId = null;
-    studySessionCourseCode = null;
-    studyLastTick = now;
+      ended_at:
+        new Date()
+          .toISOString()
+    })
+    .eq(
+      "id",
+      sessionId
+    )
+    .eq(
+      "user_id",
+      currentProfile.id
+    );
 
-    const { error } = await supabase
-      .from("study_activity")
-      .update({
-        active_seconds: studyActiveSeconds,
-        ended_at: new Date(now).toISOString()
-      })
-      .eq("id", sessionId)
-      .eq("user_id", currentProfile.id);
+  studyActiveSeconds =
+    0;
 
-    if (error) {
-      console.error("No se pudo cerrar/guardar la sesión de estudio:", error);
-    }
-
-    void flushFoxyAcademicSegments().catch(error => {
-      console.error("Foxy's Shield: error procesando el tramo final:", error);
-    });
-
-    studyActiveSeconds = 0;
-    studyActiveMilliseconds = 0;
-  } finally {
-    studyHeartbeatBusy = false;
-  }
+  studyActiveMilliseconds =
+    0;
 }
 
 
@@ -3212,6 +3205,9 @@ async function openCourse(
       progress.last_file;
   }
 
+  currentCourseCode =
+    courseCode;
+
   currentCourseFile =
     fileName;
 
@@ -3241,9 +3237,6 @@ if (foxyMascot) {
       ? progress.last_section
       : course.title
   );
-
-  // Asignar el curso nuevo después de cerrar/guardar la sesión anterior.
-  currentCourseCode = courseCode;
 
   // Foxy's Shield abrirá su sesión al recibir la primera señal académica válida.
   await loadPrivateCourseFile(
@@ -3857,19 +3850,25 @@ function preparePrivateCourseHtml(
       }
 
 
-      function sendActivity() {
+      function sendStudyActivityPing() {
         parent.postMessage({ type: "STUDY_ACTIVITY_PING" }, "*");
-        parent.postMessage({ type: "SHIELD_ACTIVITY", signalType: "academic" }, "*");
       }
 
-      // Mantener el registro durante lectura continua: los estudiantes pueden
-      // leer sin hacer clic, escribir ni desplazarse. Solo se envía mientras
-      // el documento del curso está visible; el portal valida también su
-      // propia visibilidad antes de sumar tiempo.
+      // El contador histórico recibe una señal inmediata y luego cada 15 s.
+      // Esta señal NO llama a Foxy's Shield ni añade RPC de Shield.
+      sendStudyActivityPing();
       setInterval(function () {
         if (document.hidden) return;
-        sendActivity();
-      }, 60000);
+        sendStudyActivityPing();
+      }, 15000);
+
+      // Foxy's Shield conserva su señal académica cada 60 s para no aumentar
+      // las llamadas de Shield mientras el contador histórico mejora.
+      function sendShieldAcademicActivity() {
+        if (document.hidden) return;
+        parent.postMessage({ type: "SHIELD_ACTIVITY", signalType: "academic" }, "*");
+      }
+      setInterval(sendShieldAcademicActivity, 60000);
 
       function sendShieldMediaSignal(signalType) {
         if (document.hidden) return;
