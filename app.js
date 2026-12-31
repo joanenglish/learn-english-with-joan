@@ -1277,28 +1277,13 @@ function queueFoxyAcademicSegment(startMs, endMs) {
 function queueFoxyAcademicInterval(startMs, endMs) {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
 
-  const maxSegmentMs = 60000;
+  const maxSegmentMs = 20000;
   for (let cursor = startMs; cursor < endMs; cursor += maxSegmentMs) {
-    const segmentEnd = Math.min(cursor + maxSegmentMs, endMs);
-    const last = pendingFoxyAcademicSegments[pendingFoxyAcademicSegments.length - 1];
-
-    // Unir tramos consecutivos del mismo estudiante: una RPC por minuto,
-    // sin perder segundos ni unir intervalos separados por inactividad.
-    if (
-      last &&
-      last.userId === currentProfile?.id &&
-      Math.abs(new Date(last.endedAt).getTime() - cursor) <= 1000 &&
-      (segmentEnd - new Date(last.startedAt).getTime()) <= maxSegmentMs
-    ) {
-      last.endedAt = new Date(segmentEnd).toISOString();
-    } else {
-      queueFoxyAcademicSegment(cursor, segmentEnd);
-    }
+    queueFoxyAcademicSegment(cursor, Math.min(cursor + maxSegmentMs, endMs));
   }
-  persistFoxyAcademicQueue();
 }
 
-async function flushFoxyAcademicSegments(force = false) {
+async function flushFoxyAcademicSegments() {
   if (
     foxyAcademicFlushBusy ||
     !currentProfile ||
@@ -1319,8 +1304,6 @@ async function flushFoxyAcademicSegments(force = false) {
       if (segmentIndex < 0) break;
 
       const segment = pendingFoxyAcademicSegments[segmentIndex];
-      const segmentDurationMs = new Date(segment.endedAt).getTime() - new Date(segment.startedAt).getTime();
-      if (!force && segmentDurationMs < 60000) break;
       const { error } = await supabase.rpc(
         "foxy_record_academic_segment",
         {
@@ -1361,8 +1344,9 @@ async function finishStudySession() {
     return;
   }
 
-  // Enviar el último tramo parcial de Shield antes de cerrar la sesión.
-  await flushFoxyAcademicSegments(true);
+  // Vaciar los segmentos académicos pendientes antes de cerrar la sesión.
+  // La función RPC original de tres parámetros se mantiene intacta.
+  await flushFoxyAcademicSegments();
 
   const sessionId =
     studySessionId;
@@ -3851,24 +3835,27 @@ function preparePrivateCourseHtml(
 
 
       function sendStudyActivityPing() {
+        if (document.hidden) return;
         parent.postMessage({ type: "STUDY_ACTIVITY_PING" }, "*");
       }
 
-      // El contador histórico recibe una señal inmediata y luego cada 15 s.
-      // Esta señal NO llama a Foxy's Shield ni añade RPC de Shield.
-      sendStudyActivityPing();
-      setInterval(function () {
-        if (document.hidden) return;
-        sendStudyActivityPing();
-      }, 15000);
-
-      // Foxy's Shield conserva su señal académica cada 60 s para no aumentar
-      // las llamadas de Shield mientras el contador histórico mejora.
-      function sendShieldAcademicActivity() {
+      function sendShieldAcademicSignal() {
         if (document.hidden) return;
         parent.postMessage({ type: "SHIELD_ACTIVITY", signalType: "academic" }, "*");
       }
-      setInterval(sendShieldAcademicActivity, 60000);
+
+      function sendActivity() {
+        sendStudyActivityPing();
+        sendShieldAcademicSignal();
+      }
+
+      // El contador histórico recibe una señal cada 15 segundos para no
+      // depender de una ventana de 60 segundos entre señales de lectura.
+      setInterval(sendStudyActivityPing, 15000);
+
+      // Foxy's Shield conserva su frecuencia de señal de 60 segundos para
+      // evitar aumentar las llamadas RPC de Shield.
+      setInterval(sendShieldAcademicSignal, 60000);
 
       function sendShieldMediaSignal(signalType) {
         if (document.hidden) return;
