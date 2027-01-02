@@ -967,7 +967,20 @@ function markStudyActivity() {
   // Solo los mensajes originados dentro del iframe del curso (o la señal
   // multimedia válida) pueden renovar el tiempo de estudio del curso.
   if (!currentCourseCode || currentCourseCode === "PORTAL") return;
-  studyLastInteraction = Date.now();
+
+  const now = Date.now();
+
+  // Al comenzar una nueva racha de actividad, iniciar el contador en la
+  // primera señal. Los pings posteriores no deben mover studyLastTick,
+  // porque eso recorta el intervalo que el heartbeat debe contabilizar.
+  if (
+    !studyLastInteraction ||
+    (now - studyLastInteraction) > STUDY_IDLE_LIMIT_MS
+  ) {
+    studyLastTick = now;
+  }
+
+  studyLastInteraction = now;
 }
 
 
@@ -1412,10 +1425,11 @@ setInterval(
         // No contar el tiempo anterior a la primera interacción real.
         // El contador histórico conserva todo el intervalo válido transcurrido;
         // Shield recibe ese mismo intervalo dividido en segmentos de <=20 s.
-        const segmentStart = Math.max(
-          previousTick,
-          studyLastInteraction
-        );
+        // Si la última señal sigue dentro del límite de actividad,
+        // contabilizar el intervalo completo desde el heartbeat anterior.
+        // markStudyActivity() ya ajusta studyLastTick al inicio de una
+        // nueva racha, por lo que no se necesita recortarlo en cada ping.
+        const segmentStart = previousTick;
         const segmentEnd = now;
         const durationMs = Math.max(0, segmentEnd - segmentStart);
 
