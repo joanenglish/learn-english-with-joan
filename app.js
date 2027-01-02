@@ -179,6 +179,11 @@ document.head.appendChild(
 const STUDY_HEARTBEAT_MS =
   15000;
 
+// Persistir el contador histórico cada 60 segundos reduce escrituras
+// sin cambiar la precisión del contador local (heartbeat de 15 segundos).
+const STUDY_SAVE_INTERVAL_MS =
+  60000;
+
 const STUDY_IDLE_LIMIT_MS =
   10 * 60 * 1000;
 
@@ -635,6 +640,12 @@ let studyActiveSeconds =
 let studyActiveMilliseconds =
   0;
 
+// Control de persistencia: evita UPDATE repetidos sin segundos nuevos
+// y limita las escrituras ordinarias a una por minuto.
+let studyLastSavedSeconds = 0;
+let studyLastSaveAt = 0;
+let studySaveBusy = false;
+
 let studyLastTick =
   Date.now();
 
@@ -1058,6 +1069,8 @@ document.addEventListener(
     recordPortalVisibilityChange();
 
     if (document.hidden) {
+      // Persistir el contador acumulado al abandonar la pestaña.
+      void saveStudyTime(true);
       // Al ocultar la pestaña, cerrar la sesión Shield: el audio en segundo plano
       // no debe generar tiempo válido.
       closeShieldActivitySession();
@@ -1138,6 +1151,9 @@ async function startStudySession(
   studyActiveMilliseconds =
     0;
 
+  studyLastSavedSeconds = 0;
+  studyLastSaveAt = 0;
+
   studyLastTick =
     Date.now();
 
@@ -1189,40 +1205,52 @@ async function startStudySession(
 }
 
 
-async function saveStudyTime() {
+async function saveStudyTime(force = false) {
 
   if (
     !studySessionId ||
     !currentProfile ||
-    currentProfile.is_admin
+    currentProfile.is_admin ||
+    studySaveBusy
   ) {
-
     return;
   }
 
-  const { error } = await supabase
-    .from(
-      "study_activity"
-    )
-    .update({
-      active_seconds:
-        studyActiveSeconds
-    })
-    .eq(
-      "id",
-      studySessionId
-    )
-    .eq(
-      "user_id",
-      currentProfile.id
-    );
+  const now = Date.now();
+  const secondsToSave = studyActiveSeconds;
 
-  if (error) {
-    console.error("No se pudo guardar el tiempo de estudio:", error);
+  if (secondsToSave === studyLastSavedSeconds) return;
+
+  if (
+    !force &&
+    studyLastSaveAt > 0 &&
+    (now - studyLastSaveAt) < STUDY_SAVE_INTERVAL_MS
+  ) {
+    return;
+  }
+
+  const sessionId = studySessionId;
+  const userId = currentProfile.id;
+  studySaveBusy = true;
+
+  try {
+    const { error } = await supabase
+      .from("study_activity")
+      .update({ active_seconds: secondsToSave })
+      .eq("id", sessionId)
+      .eq("user_id", userId);
+
+    if (error) {
+      console.error("No se pudo guardar el tiempo de estudio:", error);
+      return;
+    }
+
+    studyLastSavedSeconds = secondsToSave;
+    studyLastSaveAt = Date.now();
+  } finally {
+    studySaveBusy = false;
   }
 }
-
-
 /* ============================================================
    FOXY'S SHIELD — INTERVALOS ACADÉMICOS
    Mantiene los eventos pendientes en memoria y reutiliza el mismo
@@ -1393,6 +1421,9 @@ async function finishStudySession() {
 
   studyActiveMilliseconds =
     0;
+
+  studyLastSavedSeconds = 0;
+  studyLastSaveAt = 0;
 }
 
 
@@ -6380,7 +6411,7 @@ window.addEventListener(
 
     flushCourseProgress();
 
-    saveStudyTime();
+    saveStudyTime(true);
   }
 );
 
